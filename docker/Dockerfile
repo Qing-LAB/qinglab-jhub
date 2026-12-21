@@ -1,0 +1,87 @@
+# syntax=docker/dockerfile:1
+#
+# qinglab-jhub: a JupyterHub research server with university login (OIDC).
+#
+# The image holds software only. Homes, shared data, the user list and the
+# hub's state are mounted from the host (see compose.yaml), so rebuilding or
+# replacing the image never touches user data.
+#
+# Every version is pinned here. Change them on purpose, then rebuild.
+
+# CUDA base: keep its version at or below what the host driver supports
+# (nvidia-smi shows "CUDA Version"); newer images refuse to start.
+ARG CUDA_IMAGE=nvidia/cuda:13.2.1-devel-ubuntu24.04
+# configurable-http-proxy 5.x needs Node 22+; Ubuntu 24.04 ships Node 18.
+ARG NODE_IMAGE=node:22.23.5-bookworm-slim
+ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.13.13
+
+FROM ${NODE_IMAGE} AS proxy
+ARG CHP_VERSION=5.4.0
+RUN npm install -g "configurable-http-proxy@${CHP_VERSION}" && npm cache clean --force
+
+FROM ${UV_IMAGE} AS uv
+
+FROM ${CUDA_IMAGE}
+
+ARG JUPYTERHUB_VERSION=6.3.0
+ARG JUPYTERLAB_VERSION=4.7.0
+ARG SERVER_PROXY_VERSION=4.6.1
+ARG MARIMO_VERSION=0.26.1
+ARG MARIMO_EXT_VERSION=0.5.1
+ARG IPYKERNEL_VERSION=7.4.0
+# JupyterHub's official OAuth/OIDC login package.
+ARG OAUTHENTICATOR_VERSION=17.6.0
+# LaTeX and pandoc for notebook-to-PDF export add several GB.
+ARG INSTALL_LATEX=false
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    LANG=C.UTF-8 \
+    LC_ALL=C.UTF-8 \
+    HUB_VENV=/opt/jupyterhub/venv
+
+# Ubuntu 24.04 images ship a user "ubuntu" with uid 1000, which would clash
+# with real accounts from users.txt.
+RUN userdel --remove ubuntu 2>/dev/null || true; groupdel ubuntu 2>/dev/null || true
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        ca-certificates curl wget git git-lfs openssh-client rsync \
+        build-essential cmake pkg-config gfortran \
+        python3 python3-dev python3-venv python-is-python3 \
+        vim nano less htop tmux screen tree zip unzip bzip2 xz-utils file \
+        tzdata procps iproute2 \
+    && if [ "$INSTALL_LATEX" = "true" ]; then \
+        apt-get install -y --no-install-recommends \
+            texlive-xetex texlive-fonts-recommended texlive-plain-generic pandoc; \
+       fi \
+    && rm -rf /var/lib/apt/lists/*
+
+# Node and the JupyterHub proxy, from the stage above.
+COPY --from=proxy /usr/local/bin/node /usr/local/bin/node
+COPY --from=proxy /usr/local/lib/node_modules/configurable-http-proxy \
+                  /usr/local/lib/node_modules/configurable-http-proxy
+RUN ln -s /usr/local/lib/node_modules/configurable-http-proxy/bin/configurable-http-proxy \
+          /usr/local/bin/configurable-http-proxy
+
+# uv for everyone: users install their own Python versions and venvs in their homes.
+COPY --from=uv /uv /uvx /usr/local/bin/
+
+# The hub's own software lives in a separate venv, apart from anything users install.
+RUN uv venv --python /usr/bin/python3 "$HUB_VENV" \
+    && uv pip install --python "$HUB_VENV/bin/python" --no-cache \
+        "jupyterhub==${JUPYTERHUB_VERSION}" \
+        "oauthenticator==${OAUTHENTICATOR_VERSION}" \
+        "jupyterlab==${JUPYTERLAB_VERSION}" \
+        "jupyter-server-proxy==${SERVER_PROXY_VERSION}" \
+        "marimo==${MARIMO_VERSION}" \
+        "marimo-jupyter-extension==${MARIMO_EXT_VERSION}" \
+        "ipykernel==${IPYKERNEL_VERSION}"
+
+COPY hub/jupyterhub_config.py /opt/jupyterhub/
+COPY docker/jupyter_server_config.py /etc/jupyter/jupyter_server_config.py
+COPY --chmod=755 docker/entrypoint.sh docker/singleuser.sh /usr/local/sbin/
+
+EXPOSE 8000
+# JupyterHub answers /hub/health; HTTPS in production, HTTP in test mode.
+HEALTHCHECK --interval=1m --timeout=10s --start-period=1m \
+    CMD curl -fsk https://localhost:8000/hub/health || curl -fs http://localhost:8000/hub/health || exit 1
+ENTRYPOINT ["/usr/local/sbin/entrypoint.sh"]

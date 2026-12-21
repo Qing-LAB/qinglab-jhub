@@ -1,0 +1,11 @@
+# Adds the host's NVIDIA GPUs. Needs the NVIDIA driver and the NVIDIA
+# container toolkit on the host. Include it in COMPOSE_FILE in .env.
+services:
+  hub:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

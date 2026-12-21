@@ -1,0 +1,26 @@
+# Site-specific or sensitive files. They live on each server only; never commit them.
+.env
+.env.*
+!.env.example
+users.txt
+compose.override.yaml
+compose.local.yaml
+site/
+state/
+*.sqlite
+*cookie_secret*
+*.pem
+*.key
+*.crt
+
+# Build and test byproducts.
+__pycache__/
+*.pyc
+*.log
+
+# Editor and OS clutter.
+*.swp
+*~
+.DS_Store
+.vscode/
+.idea/

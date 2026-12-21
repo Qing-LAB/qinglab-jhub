@@ -1,0 +1,12 @@
+# Mounts the host's Let's Encrypt directory read-only, so the hub uses the
+# certificate certbot keeps renewed. Required for real logins.
+# The whole directory is mounted because live/ links into archive/.
+services:
+  hub:
+    volumes:
+      - type: bind
+        source: ${LETSENCRYPT_DIR:-/etc/letsencrypt}
+        target: /etc/letsencrypt
+        read_only: true
+        bind:
+          create_host_path: false

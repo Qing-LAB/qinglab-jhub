@@ -1,0 +1,6 @@
+# Only what the image needs goes into the Docker build. Everything else
+# (.env files, docs, scripts, git history) stays out, so secrets never reach
+# the build and edits to docs don't trigger rebuilds.
+*
+!docker/
+!hub/

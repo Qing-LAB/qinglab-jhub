@@ -1,0 +1,2 @@
+# Keep line endings Unix-style; shell scripts break with Windows line endings.
+* text=auto eol=lf
