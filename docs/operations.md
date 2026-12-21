@@ -23,9 +23,14 @@ examples: [users.md](users.md).
 2. `docker compose build`. Then test the new image on a test instance first:
    `docker compose --env-file .env.test up -d` and `scripts/smoke-test.sh .env.test`.
 3. When the test passes, `docker compose up -d` at a quiet time.
-4. Users' own venvs are untouched. Venvs built on the image's Python
-   (`/usr/bin/python3`) may need recreating after a Python change. Venvs
-   built on a Python that uv installed in the home don't.
+4. Default servers run the new basic environment at once. Users' own
+   environments (`~/.jupyter-envs/<name>`, used by their named servers) keep
+   their versions; users move them to the new ones when they choose
+   (docs/user-guide.md, "After a server update"). After a JupyterHub major
+   version change, ask everyone to do this.
+5. Venvs built on the image's Python (`/usr/bin/python3`), including copies
+   of the basic environment, may need recreating after a Python change.
+   Venvs built on a Python that uv installed in the home don't.
 
 ## Certificates
 

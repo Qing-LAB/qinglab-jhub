@@ -1,8 +1,8 @@
 # Using the research server
 
 Open the hub's address and log in on the usual university login page, with
-your usual university account. You get JupyterLab,
-starting in your home folder.
+your usual university account. You get JupyterLab, starting in your home
+folder (see "Your JupyterLab environments" below for choosing what it runs).
 
 ## Your files
 
@@ -23,14 +23,82 @@ shared.
   - To let others read a folder but not change it: `chmod -R g-w <folder>`
     (repeat after you add files).
 
+## Your JupyterLab environments
+
+You choose which environment your JupyterLab runs from, in the Hub Control
+Panel (in JupyterLab: File → Hub Control Panel).
+
+- **Default server ("Start My Server"): the basic environment.** The
+  server's standard JupyterLab, with marimo and its launcher,
+  jupyter-server-proxy and ipykernel. Nobody can change it, so it always
+  works, and it is updated with the server. Logging in starts this one.
+- **Named servers: your own environments.** Under "Named Servers", type a
+  name (letters, digits, `-`, `_`), for example `mylab`, and click "Add New
+  Server". Its first start copies the basic environment to
+  `~/.jupyter-envs/mylab`, and from then on it is yours to change. It opens
+  at `/user/<you>/mylab/`. You can have several, and run them next to the
+  default server.
+
+### Add packages to your own environment
+
+In a terminal, in any of your servers (File → New → Terminal):
+
+```bash
+uv pip install --python ~/.jupyter-envs/mylab/bin/python <package>
+```
+
+Then restart that server so JupyterLab loads it: in the Hub Control Panel,
+"Stop" it, then "Start" it. JupyterLab extensions, other tools and newer
+JupyterLab versions are all added this way.
+
+Each server's built-in "Python 3" kernel runs from that server's
+environment, so what you add to `mylab` is also available in its "Python 3"
+kernel. Keep packages for your projects in project environments (next
+section), so a project can't break your JupyterLab.
+
+### Build an environment yourself (optional)
+
+Instead of starting from a copy, you can build one before its first start,
+for example with another Python version. It needs `jupyterhub` at the
+server's version, and `jupyterlab`:
+
+```bash
+uv venv ~/.jupyter-envs/fresh --python 3.13 --managed-python
+uv pip install --python ~/.jupyter-envs/fresh/bin/python \
+    "jupyterhub==$(/opt/jupyterhub/venv/bin/jupyterhub --version)" jupyterlab ipykernel
+```
+
+Then add a named server called `fresh`.
+
+### If one breaks
+
+Start your default server, open a terminal, and repair the environment with
+`uv pip`. Or put it aside and start over:
+
+```bash
+mv ~/.jupyter-envs/mylab ~/.jupyter-envs/mylab-old
+```
+
+The next start of `mylab` makes a fresh copy of the basic environment.
+
+### Remove one
+
+"Delete" in the Hub Control Panel removes the server, not its folder. Delete
+the folder when you no longer need it: `rm -r ~/.jupyter-envs/mylab`.
+
+### After a server update
+
+The default server has the new versions right away. Your own environments
+keep theirs. To move one to the new basic environment, put it aside as above,
+start it again, and re-add your packages.
+
 ## Your own Python environments
 
-Install what you need in environments in your home, with `uv` (already on
-the server). They keep working after server updates, and nobody else's
-installs affect them. The built-in "Python 3" kernel belongs to the server:
-use it for quick work, but you can't install packages into it.
+Install what you need for your projects in environments in your home, with
+`uv` (already on the server). They keep working after server updates, and
+nobody else's installs affect them.
 
-Run the commands below in a JupyterLab terminal (File → New → Terminal).
+Run the commands below in a JupyterLab terminal.
 
 ### How notebooks find an environment
 

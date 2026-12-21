@@ -4,19 +4,22 @@
 #   scripts/smoke-test.sh [env-file]        (default: .env.test)
 #
 # Logs in with the test passwords, starts user servers, then checks: login
-# rules, accounts and home permissions, umask, the GPU, user kernels (and that
-# their channels are Unix sockets, not TCP ports other users can reach), marimo,
+# rules, accounts and home permissions, umask, the default server on the basic
+# environment, a named server on the user's own environment (and an extension
+# added to it), the GPU, user kernels (and that their channels are Unix
+# sockets, not TCP ports), marimo,
 # proxied apps, JupyterLab's home-rooted file browser, the shared folder, the
 # certificate-reload path (proxy restart), hub state and the shared folder
 # across a restart, and the mount safety check.
 #
 # Uses the first admin and the first regular user in the instance's users.txt.
 # It restarts the instance near the end, which stops user servers. What it
-# creates (a venv and kernel in the regular user's home, a file in the shared
-# folder, an API token) is removed again. It changes no permissions on
-# existing data, except the mode of the shared folder's top, which it changes
-# once to check that the hub sets it again at the restart. Needs docker,
-# curl and python3 on the host.
+# creates (a venv, a kernel and a named server with its environment in the
+# regular user's home, a file in the shared folder, an API token) is removed
+# again. It changes no permissions on existing data, except the mode of the
+# shared folder's top, which it changes once to check that the hub sets it
+# again at the restart. Needs docker, curl and python3 on the host, and
+# network access for the packages it installs.
 set -u
 cd "$(dirname "$0")/.."
 ENV_FILE="${1:-.env.test}"
@@ -72,7 +75,21 @@ login() {  # user password -> HTTP status of the login POST
         --data-urlencode "username=$1" --data-urlencode "password=$2" --data-urlencode "_xsrf=$x"
 }
 api() { "${CURL[@]}" -H "Authorization: token $TOKEN" "$@"; }
-ready() { api "$B/hub/api/users/$1" | json 'd["servers"].get("",{}).get("ready",False)'; }
+# A user's servers: "" is the default server, any other name a named server.
+server_url() { if [ -n "${2:-}" ]; then echo "$B/hub/api/users/$1/servers/$2"; else echo "$B/hub/api/users/$1/server"; fi; }
+ready() { api "$B/hub/api/users/$1" | json "d['servers'].get('${2:-}',{}).get('ready',False)"; }
+start_server() {  # user [server name]
+    api -o /dev/null -X POST "$(server_url "$@")"
+    for i in $(seq 1 60); do [ "$(ready "$@")" = True ] && break; sleep 2; done
+}
+stop_server() {  # user [server name]
+    api -o /dev/null -X DELETE "$(server_url "$@")"
+    for i in $(seq 1 30); do [ "$(api "$B/hub/api/users/$1" | json "'${2:-}' in d['servers']")" = False ] && break; sleep 1; done
+}
+server_envs() {  # the environments a user's running servers come from
+    docker exec "$C" pgrep -u "$1" -a -f bin/jupyterhub-singleuser | grep -o '[^ ]*/bin/jupyterhub-singleuser' \
+        | sed 's#/bin/jupyterhub-singleuser$##' | sort -u | paste -sd, -
+}
 
 echo "== HTTPS and login"
 code=$("${CURL[@]}" -o /dev/null -w '%{http_code}' "$B/hub/health")
@@ -90,11 +107,12 @@ if [ -z "$TOKEN" ]; then fail "admin can create an API token (needed for the rem
 pass "admin can create an API token"
 
 echo "== User servers"
-for u in "$U1" "$ADMIN"; do api -o /dev/null -X POST "$B/hub/api/users/$u/server"; done
-for i in $(seq 1 60); do
-    [ "$(ready "$U1")" = True ] && [ "$(ready "$ADMIN")" = True ] && break; sleep 2
-done
+for u in "$U1" "$ADMIN"; do start_server "$u"; done
 check "both user servers start" '[ "$(ready "$U1")" = True ] && [ "$(ready "$ADMIN")" = True ]'
+for u in "$U1" "$ADMIN"; do
+    e=$(server_envs "$u")
+    check "$u's default server runs the basic environment ($e)" '[ "$e" = /opt/jupyterhub/venv ]'
+done
 code=$(api -o /dev/null -w '%{http_code}' "$B/user/$U1/api/status")
 check "$U1's server answers through the proxy (HTTP $code)" '[ "$code" = 200 ]'
 
@@ -134,9 +152,12 @@ echo "== User environments"
 docker exec -u "$U1" "$C" bash -lc 'rm -rf ~/.qinglab-smoke-venv; uv venv -q ~/.qinglab-smoke-venv --python /usr/bin/python3 && uv pip install -q --python ~/.qinglab-smoke-venv/bin/python ipykernel && ~/.qinglab-smoke-venv/bin/python -m ipykernel install --user --name qinglab-smoke >/dev/null' 2>&1 | tail -2
 ks=$(api "$B/user/$U1/api/kernelspecs" | json '" ".join(sorted(d["kernelspecs"]))')
 check "a uv venv in the home becomes a kernel ($ks)" '[[ " $ks " == *" qinglab-smoke "* ]]'
-kid=$(api -X POST -H "Content-Type: application/json" -d '{"name":"qinglab-smoke"}' "$B/user/$U1/api/kernels" | json 'd["id"]')
-# Run code in it, using the connection file U1's server wrote for it.
-read -r tr exe < <(docker exec -u "$U1" "$C" /opt/jupyterhub/venv/bin/python -I -c '
+# The default kernel runs from the server's environment, a venv kernel from its venv.
+# Code runs through the connection file the user's server wrote for the kernel.
+for k in python3 qinglab-smoke; do
+    want=/opt/jupyterhub/venv/bin/python; [ "$k" = qinglab-smoke ] && want="/home/$U1/.qinglab-smoke-venv/bin/python"
+    kid=$(api -X POST -H "Content-Type: application/json" -d "{\"name\":\"$k\"}" "$B/user/$U1/api/kernels" | json 'd["id"]')
+    read -r tr exe < <(docker exec -u "$U1" "$C" /opt/jupyterhub/venv/bin/python -I -c '
 import os, sys
 from jupyter_client import BlockingKernelClient
 from jupyter_core.paths import jupyter_runtime_dir
@@ -146,13 +167,31 @@ print(kc.transport, end=" ", flush=True)
 kc.execute_interactive("import sys; print(sys.executable)", timeout=30,
     output_hook=lambda m: m["msg_type"] == "stream" and print(m["content"]["text"].strip()))
 ' "$kid" 2>/dev/null)
-check "a notebook kernel runs code with the venv's Python ($exe)" '[ "$exe" = "/home/$U1/.qinglab-smoke-venv/bin/python" ]'
-# Kernel channels must be Unix sockets in the user's private runtime folder:
-# TCP ports in this shared container would let other accounts read the output.
-# (ipykernel still opens one receive-only TCP pipe for forked subprocesses; it
-# sends nothing and drops messages that lack a per-kernel secret.)
-check "kernel channels use Unix sockets, not TCP ports ($tr)" '[ "$tr" = ipc ]'
-[ -n "$kid" ] && api -o /dev/null -X DELETE "$B/user/$U1/api/kernels/$kid"
+    check "kernel $k runs code with $want ($exe)" '[ "$exe" = "$want" ]'
+    # Kernel channels are Unix sockets in the user's private runtime folder,
+    # not TCP ports other accounts could connect to. (ipykernel still opens one
+    # receive-only TCP pipe for output from forked subprocesses; it rejects
+    # messages that lack a per-kernel secret.)
+    check "kernel $k uses Unix sockets, not TCP ports ($tr)" '[ "$tr" = ipc ]'
+    [ -n "$kid" ] && api -o /dev/null -X DELETE "$B/user/$U1/api/kernels/$kid"
+done
+
+echo "== Named servers: the user's own environments"
+NS=qinglab-smoke; NENV="/home/$U1/.jupyter-envs/$NS"
+start_server "$U1" "$NS"
+check "$U1 runs a named server '$NS' next to the default one" '[ "$(ready "$U1" "$NS")" = True ] && [ "$(ready "$U1")" = True ]'
+e=$(server_envs "$U1")
+check "it runs from $U1's own copy of the basic environment ($e)" '[[ ",$e," == *",$NENV,"* ]]'
+owner=$(docker exec "$C" stat -c %U "$NENV")
+check "the copy belongs to $U1 ($owner)" '[ "$owner" = "$U1" ]'
+docker exec -u "$U1" "$C" bash -lc "uv pip install -q --python $NENV/bin/python jupyter-resource-usage" 2>&1 | tail -2
+stop_server "$U1" "$NS"; start_server "$U1" "$NS"
+code=$(api -o /dev/null -w '%{http_code}' "$B/user/$U1/$NS/api/metrics/v1")
+check "an extension $U1 added to it loads in that server (HTTP $code)" '[ "$code" = 200 ]'
+code=$(api -o /dev/null -w '%{http_code}' "$B/user/$U1/api/metrics/v1")
+check "and not in the default server's basic environment (HTTP $code)" '[ "$code" = 404 ]'
+stop_server "$U1" "$NS"
+api -o /dev/null -X DELETE -H "Content-Type: application/json" -d '{"remove": true}' "$(server_url "$U1" "$NS")"
 
 echo "== marimo and proxied apps"
 sp=$(api "$B/user/$U1/server-proxy/servers-info" | json '" ".join(s["name"] for s in d["server_processes"])')
@@ -225,8 +264,8 @@ check "an unmounted home makes the container refuse to start (exit $rc)" '[ $rc 
 check "nothing is created in the empty folder" '[ -z "$(ls -A "$TMP/empty-home")" ]'
 
 echo "== Cleanup"
-docker exec -u "$U1" "$C" bash -lc 'rm -rf ~/.qinglab-smoke-venv ~/.local/share/jupyter/kernels/qinglab-smoke'
+docker exec -u "$U1" "$C" bash -lc 'rm -rf ~/.qinglab-smoke-venv ~/.local/share/jupyter/kernels/qinglab-smoke ~/.jupyter-envs/qinglab-smoke; rmdir ~/.jupyter-envs 2>/dev/null'
 [ -n "$TOKEN_ID" ] && api -o /dev/null -X DELETE "$B/hub/api/users/$ADMIN/tokens/$TOKEN_ID"
-echo "removed the test venv, kernel and API token"
+echo "removed the test venv, kernel, named server environment and API token"
 echo
 if [ "$FAILS" = 0 ]; then echo "ALL CHECKS PASSED"; else echo "$FAILS CHECK(S) FAILED"; exit 1; fi

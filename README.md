@@ -13,13 +13,18 @@ directories ([user guide](docs/user-guide.md)).
   hooks. Nothing else: no database server (the hub's state is one SQLite
   file), no extra containers, no host packages, and no access to Docker from
   inside the container.
-- **Every user's server runs in that container, as the user's own
-  account.** JupyterHub starts each user's JupyterLab as a process under the
-  uid listed in `users.txt`. Ordinary file permissions protect each home, and
-  notebook kernels talk over Unix sockets in each user's private folder.
-  JupyterLab opens in the user's home; the shared folder is the link
-  `~/shared`. Restarting the container stops everyone's running jobs; a
-  certificate renewal doesn't.
+- **Like one shared Unix machine, for trusted users.** JupyterHub starts each
+  user's JupyterLab in that container as a process under the uid listed in
+  `users.txt`. Ordinary file permissions keep each home private; users can
+  see each other's running processes, as on any shared machine. JupyterLab
+  opens in the user's home; the shared folder is the link `~/shared`.
+  Restarting the container stops everyone's running jobs; a certificate
+  renewal doesn't.
+- **Users choose their JupyterLab environment.** The default server runs
+  the image's basic environment, which users can't change, so it always
+  works. Named servers, a built-in JupyterHub feature, run the user's own
+  environments, `~/.jupyter-envs/<name>`: copies of the basic one, made at
+  their first start, that users extend freely.
 - **Data never lives in the container.** Homes, the shared folder, the user
   list and the hub's state are mounted from the host
   ([storage assumptions](docs/storage.md)). Rebuilding or replacing the
@@ -51,7 +56,7 @@ directories ([user guide](docs/user-guide.md)).
 | `compose.gpu.yaml`, `compose.tls.yaml` | Optional parts: NVIDIA GPU, certificate |
 | `docker/Dockerfile` | The image, with every version pinned |
 | `docker/entrypoint.sh` | Checks the mounts, creates accounts from `users.txt`, sets the top of the shared folder, starts JupyterHub |
-| `docker/singleuser.sh` | Starts each user's server (group-writable files, PATH) |
+| `docker/singleuser.sh` | Starts a user's server: the default one from the basic environment, a named one from `~/.jupyter-envs/<name>` (copied at its first start); group-writable files |
 | `docker/jupyter_server_config.py` | Settings for every user's server: terminals are login shells, kernels use Unix sockets |
 | `hub/jupyterhub_config.py` | Hub settings; everything site-specific comes from `.env` |
 | `scripts/preflight.sh` | Checks what the hub can't check itself (certificate, port, exposure); changes nothing |
@@ -85,4 +90,5 @@ Test on a separate instance first (docs/setup.md, section 7).
 JupyterHub 6.3 with oauthenticator 17.6 and configurable-http-proxy 5.4,
 JupyterLab 4.7, ipykernel 7.4, jupyter-server-proxy, marimo with its
 JupyterLab launcher, uv, Python 3.12, CUDA 13.2 (with `nvcc`), compilers and
-common command-line tools. Versions are pinned in `docker/Dockerfile`.
+common command-line tools. Versions are pinned in `docker/Dockerfile`. This
+is the basic environment; users' own environments start as copies of it.

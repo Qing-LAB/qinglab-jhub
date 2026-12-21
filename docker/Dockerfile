@@ -65,8 +65,10 @@ RUN ln -s /usr/local/lib/node_modules/configurable-http-proxy/bin/configurable-h
 # uv for everyone: users install their own Python versions and venvs in their homes.
 COPY --from=uv /uv /uvx /usr/local/bin/
 
-# The hub's own software lives in a separate venv, apart from anything users install.
-RUN uv venv --python /usr/bin/python3 "$HUB_VENV" \
+# The hub's software and the basic JupyterLab environment, in one venv. It is
+# relocatable: a user's named server runs from a copy of it in their home,
+# ~/.jupyter-envs/<name>, which they can extend (docker/singleuser.sh).
+RUN uv venv --relocatable --python /usr/bin/python3 "$HUB_VENV" \
     && uv pip install --python "$HUB_VENV/bin/python" --no-cache \
         "jupyterhub==${JUPYTERHUB_VERSION}" \
         "oauthenticator==${OAUTHENTICATOR_VERSION}" \

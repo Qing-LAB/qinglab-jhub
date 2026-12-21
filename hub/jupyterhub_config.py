@@ -107,6 +107,10 @@ c.JupyterHub.cookie_secret_file = f"{SITE_DIR}/state/jupyterhub_cookie_secret"
 c.JupyterHub.token_signing_keys_dir = f"{SITE_DIR}/state/token_keys"
 
 # --- User servers -----------------------------------------------------------
+# Users start servers by name in the Hub Control Panel. The default server
+# runs the image's basic environment; a server named <name> runs the user's
+# own environment ~/.jupyter-envs/<name> (docker/singleuser.sh).
+c.JupyterHub.allow_named_servers = True
 c.Spawner.cmd = ["/usr/local/sbin/singleuser.sh"]
 # JupyterLab's file browser is rooted at the user's home; marimo and terminals
 # start there. The shared folder appears as the link ~/shared -> /mnt/shared.
