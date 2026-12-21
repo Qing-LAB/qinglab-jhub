@@ -101,6 +101,33 @@ before going live:
 The same first login also shows whether users land directly on the
 university's login page, or on a page with other sign-in buttons first.
 
+### CAS fallback
+
+If the OIDC registration isn't available, the hub can use the same login
+server through CAS instead. It is off unless chosen. In `.env` set
+`JHUB_AUTH=cas` and `CAS_SERVER_URL` (for example
+`https://login.example.edu/cas/`), then run `docker compose up -d`. To go back,
+set `JHUB_AUTH=oidc` and run `docker compose up -d` again. No rebuild is
+needed either way.
+
+- CAS needs no client ID or secret. The CAS server only has to accept the
+  hub's return address: `CAS_SERVICE_URL`, by default
+  `<JHUB_PUBLIC_URL>hub/login`. If an earlier service on the same host and
+  port was accepted at `<JHUB_PUBLIC_URL>login`, set that; JupyterHub forwards
+  it to `/hub/login`.
+- The login name is the CAS user name. `users.txt` applies exactly as with
+  OIDC: names not listed are refused.
+- Logging out of the hub also ends the university login session.
+- Check the redirect without logging in:
+  `curl -sk -o /dev/null -w '%{redirect_url}\n' <JHUB_PUBLIC_URL>hub/login`
+  should print the CAS server's `login?service=` address with the return
+  address in it. One real login confirms the rest.
+
+JupyterHub has no maintained CAS login package, so this one is about 40 lines
+in `hub/jupyterhub_config.py`: JupyterHub's documented Authenticator API plus
+the maintained `python-cas` library, which builds the CAS addresses and checks
+the login tickets (CAS protocol 3.0).
+
 ## 6. Shared folder
 
 The hub sets the top of the shared folder at every start, and nothing inside

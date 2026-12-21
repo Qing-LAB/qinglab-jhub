@@ -29,11 +29,13 @@ directories ([user guide](docs/user-guide.md)).
   list and the hub's state are mounted from the host
   ([storage assumptions](docs/storage.md)). Rebuilding or replacing the
   container doesn't touch them.
-- **The university authenticates; no custom login code.** Login uses the
-  university login server's OIDC interface through JupyterHub's official
-  `oauthenticator`. The hub never sees passwords. It only decides who, among
-  authenticated users, may use it (`users.txt`). A test mode with shared
-  passwords exists for test instances reachable only from the server itself.
+- **The university authenticates.** Login uses the university login
+  server's OIDC interface through JupyterHub's official `oauthenticator`.
+  The hub never sees passwords. It only decides who, among authenticated
+  users, may use it (`users.txt`). A CAS fallback, off unless chosen in
+  `.env`, uses the same login server through the `python-cas` library
+  ([setup, section 5](docs/setup.md)). A test mode with shared passwords
+  exists for test instances reachable only from the server itself.
 - **HTTPS with the host's certificate.** The hub reads the host's
   `/etc/letsencrypt` read-only. After a renewal, only the proxy reloads, so
   running jobs continue.
@@ -87,8 +89,8 @@ Test on a separate instance first (docs/setup.md, section 7).
 
 ## What's included
 
-JupyterHub 6.3 with oauthenticator 17.6 and configurable-http-proxy 5.4,
-JupyterLab 4.7, ipykernel 7.4, jupyter-server-proxy, marimo with its
-JupyterLab launcher, uv, Python 3.12, CUDA 13.2 (with `nvcc`), compilers and
-common command-line tools. Versions are pinned in `docker/Dockerfile`. This
+JupyterHub 6.3 with oauthenticator 17.6, python-cas 1.7 and
+configurable-http-proxy 5.4, JupyterLab 4.7, ipykernel 7.4,
+jupyter-server-proxy, marimo with its JupyterLab launcher, uv, Python 3.12,
+CUDA 13.2 (with `nvcc`), compilers and common command-line tools. Versions are pinned in `docker/Dockerfile`. This
 is the basic environment; users' own environments start as copies of it.

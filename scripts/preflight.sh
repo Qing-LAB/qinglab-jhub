@@ -31,13 +31,18 @@ case "${JHUB_AUTH:-oidc}" in
             || bad "test login on JHUB_BIND_IP=${JHUB_BIND_IP:-0.0.0.0}: bind a test instance to 127.0.0.1"
         [ -z "${JHUB_PUBLIC_URL:-}" ] || warn "JHUB_PUBLIC_URL is set; a browser coming through a tunnel will be redirected to it"
         ;;
-    oidc)
+    oidc|cas)
         want="https://${JHUB_HOSTNAME:-}:${JHUB_PORT}/"
-        [ "${JHUB_PUBLIC_URL:-}" = "$want" ] && ok "JHUB_PUBLIC_URL=$want; register ${want}hub/oauth_callback" \
+        [ "${JHUB_PUBLIC_URL:-}" = "$want" ] && ok "JHUB_PUBLIC_URL=$want" \
             || bad "JHUB_PUBLIC_URL must be $want (host name and published port)"
+        if [ "${JHUB_AUTH:-oidc}" = oidc ]; then
+            ok "register this callback with the login provider: ${want}hub/oauth_callback"
+        else
+            ok "CAS sends users back to ${CAS_SERVICE_URL:-${want}hub/login}; the CAS server must accept it"
+        fi
         case ":$files:" in *:compose.tls.yaml:*) ok "compose.tls.yaml is enabled" ;; *) bad "add compose.tls.yaml to COMPOSE_FILE for HTTPS" ;; esac
         ;;
-    *) bad "JHUB_AUTH must be oidc or test" ;;
+    *) bad "JHUB_AUTH must be oidc, cas or test" ;;
 esac
 
 echo "TLS"

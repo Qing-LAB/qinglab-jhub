@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 #
-# qinglab-jhub: a JupyterHub research server with university login (OIDC).
+# qinglab-jhub: a JupyterHub research server with university login (OIDC or CAS).
 #
 # The image holds software only. Homes, shared data, the user list and the
 # hub's state are mounted from the host (see compose.yaml), so rebuilding or
@@ -31,6 +31,8 @@ ARG MARIMO_EXT_VERSION=0.5.1
 ARG IPYKERNEL_VERSION=7.4.0
 # JupyterHub's official OAuth/OIDC login package.
 ARG OAUTHENTICATOR_VERSION=17.6.0
+# CAS client library, used only when JHUB_AUTH=cas.
+ARG PYTHON_CAS_VERSION=1.7.2
 # LaTeX and pandoc for notebook-to-PDF export add several GB.
 ARG INSTALL_LATEX=false
 
@@ -72,6 +74,7 @@ RUN uv venv --relocatable --python /usr/bin/python3 "$HUB_VENV" \
     && uv pip install --python "$HUB_VENV/bin/python" --no-cache \
         "jupyterhub==${JUPYTERHUB_VERSION}" \
         "oauthenticator==${OAUTHENTICATOR_VERSION}" \
+        "python-cas==${PYTHON_CAS_VERSION}" \
         "jupyterlab==${JUPYTERLAB_VERSION}" \
         "jupyter-server-proxy==${SERVER_PROXY_VERSION}" \
         "marimo==${MARIMO_VERSION}" \

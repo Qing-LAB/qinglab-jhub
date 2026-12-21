@@ -3,9 +3,11 @@
 Nothing site-specific is written here. It comes from environment variables
 (set in .env) and from the site directory mounted at /srv/jhub.
 
-Login: the university's login server authenticates users through OpenID
-Connect (OIDC), using JupyterHub's official oauthenticator package
-(GenericOAuthenticator). No custom login code.
+Login (JHUB_AUTH): the university's login server authenticates users through
+OpenID Connect (oidc), using JupyterHub's official oauthenticator package
+(GenericOAuthenticator). The fallback, CAS (cas), is a small login on
+JupyterHub's Authenticator API with the python-cas library, because no
+maintained CAS login exists for JupyterHub.
 """
 
 import os
@@ -69,6 +71,14 @@ c.Authenticator.allowed_users = set(users)
 c.Authenticator.admin_users = {name for name, admin in users.items() if admin}
 
 auth = os.environ.get("JHUB_AUTH", "oidc")
+if auth in ("oidc", "cas"):
+    # The university's login sends users back to an https:// address, so the
+    # hub must serve HTTPS with a real certificate.
+    if not cert_name:
+        raise SystemExit("qinglab-jhub: login needs HTTPS. Set TLS_CERT_NAME (see docs/setup.md).")
+    if not public_url.startswith("https://"):
+        raise SystemExit("qinglab-jhub: login needs JHUB_PUBLIC_URL=https://<host>:<port>/")
+
 if auth == "test":
     # Test mode: shared passwords for the users listed in users.txt.
     # Admins must use the separate admin password. Never in production.
@@ -76,12 +86,6 @@ if auth == "test":
     c.SharedPasswordAuthenticator.user_password = env("JHUB_TEST_PASSWORD")
     c.SharedPasswordAuthenticator.admin_password = env("JHUB_TEST_ADMIN_PASSWORD")
 elif auth == "oidc":
-    # The university's login sends users back to an https:// address, so the
-    # hub must serve HTTPS with a real certificate.
-    if not cert_name:
-        raise SystemExit("qinglab-jhub: login needs HTTPS. Set TLS_CERT_NAME (see docs/setup.md).")
-    if not public_url.startswith("https://"):
-        raise SystemExit("qinglab-jhub: login needs JHUB_PUBLIC_URL=https://<host>:<port>/")
     env("OAUTH_CLIENT_ID")
     env("OAUTH_CLIENT_SECRET")
     # oauthenticator reads the client ID and secret from OAUTH_CLIENT_ID and
@@ -98,8 +102,64 @@ elif auth == "oidc":
     c.GenericOAuthenticator.logout_redirect_url = os.environ.get("OIDC_LOGOUT_URL", "")
     # Go straight to the university login page instead of showing a button.
     c.Authenticator.auto_login = True
+elif auth == "cas":
+    # CAS 3.0 protocol. python-cas (maintained) builds the CAS addresses and
+    # checks tickets; the code below only connects it to JupyterHub. As with
+    # OIDC, JupyterHub's own login checks apply users.txt.
+    import asyncio
+
+    from cas import CASClient
+    from jupyterhub.auth import Authenticator
+    from jupyterhub.handlers import BaseHandler, LogoutHandler
+    from tornado import web
+
+    # Where CAS sends users back. It must be an address the CAS server accepts
+    # for this hub. JupyterHub forwards <public URL>login to its /hub/login.
+    service_url = os.environ.get("CAS_SERVICE_URL") or public_url.rstrip("/") + "/hub/login"
+    if not service_url.startswith(public_url.rstrip("/") + "/"):
+        raise SystemExit("qinglab-jhub: CAS_SERVICE_URL must start with JHUB_PUBLIC_URL")
+    cas = CASClient(
+        version=3,
+        server_url=env("CAS_SERVER_URL").rstrip("/") + "/",
+        service_url=service_url,
+    )
+
+    class CASLoginHandler(BaseHandler):
+        async def get(self):
+            ticket = self.get_argument("ticket", "")
+            if not ticket:
+                # To the university login; it sends the browser back to
+                # service_url with a one-time ticket.
+                self.redirect(cas.get_login_url())
+                return
+            user = await self.login_user({"ticket": ticket})
+            if user is None:
+                raise web.HTTPError(403, "Not a user of this hub, or the login ticket is invalid.")
+            # To the hub's start page, which sends the user on as usual. (Not
+            # get_next_url: it would carry the used ticket along in the URL.)
+            self.redirect(self.hub.base_url)
+
+    class CASLogoutHandler(LogoutHandler):
+        async def render_logout_page(self):
+            # After the hub logout, end the university login session too.
+            self.redirect(cas.get_logout_url(), permanent=False)
+
+    class CASAuthenticator(Authenticator):
+        def get_handlers(self, app):
+            return [("/login", CASLoginHandler), ("/logout", CASLogoutHandler)]
+
+        async def authenticate(self, handler, data):
+            # The CAS server tells who the ticket belongs to (None if invalid).
+            # JupyterHub's token API can also call this, without a ticket.
+            ticket = (data or {}).get("ticket")
+            if not ticket:
+                return None
+            user, _attributes, _pgtiou = await asyncio.to_thread(cas.verify_ticket, ticket)
+            return user
+
+    c.JupyterHub.authenticator_class = CASAuthenticator
 else:
-    raise SystemExit(f"qinglab-jhub: unknown JHUB_AUTH={auth!r} (use oidc or test)")
+    raise SystemExit(f"qinglab-jhub: unknown JHUB_AUTH={auth!r} (use oidc, cas or test)")
 
 # --- Hub state, kept on the host so it survives rebuilds --------------------
 c.JupyterHub.db_url = f"sqlite:///{SITE_DIR}/state/jupyterhub.sqlite"
