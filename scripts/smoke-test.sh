@@ -4,7 +4,8 @@
 #   scripts/smoke-test.sh [env-file]        (default: .env.test)
 #
 # Logs in with the test passwords, starts user servers, then checks: login
-# rules, accounts and home permissions, umask, the GPU, user kernels, marimo,
+# rules, accounts and home permissions, umask, the GPU, user kernels (and that
+# their channels are Unix sockets, not TCP ports other users can reach), marimo,
 # proxied apps, JupyterLab's home-rooted file browser, the shared folder, the
 # certificate-reload path (proxy restart), hub state and the shared folder
 # across a restart, and the mount safety check.
@@ -133,6 +134,25 @@ echo "== User environments"
 docker exec -u "$U1" "$C" bash -lc 'rm -rf ~/.qinglab-smoke-venv; uv venv -q ~/.qinglab-smoke-venv --python /usr/bin/python3 && uv pip install -q --python ~/.qinglab-smoke-venv/bin/python ipykernel && ~/.qinglab-smoke-venv/bin/python -m ipykernel install --user --name qinglab-smoke >/dev/null' 2>&1 | tail -2
 ks=$(api "$B/user/$U1/api/kernelspecs" | json '" ".join(sorted(d["kernelspecs"]))')
 check "a uv venv in the home becomes a kernel ($ks)" '[[ " $ks " == *" qinglab-smoke "* ]]'
+kid=$(api -X POST -H "Content-Type: application/json" -d '{"name":"qinglab-smoke"}' "$B/user/$U1/api/kernels" | json 'd["id"]')
+# Run code in it, using the connection file U1's server wrote for it.
+read -r tr exe < <(docker exec -u "$U1" "$C" /opt/jupyterhub/venv/bin/python -I -c '
+import os, sys
+from jupyter_client import BlockingKernelClient
+from jupyter_core.paths import jupyter_runtime_dir
+kc = BlockingKernelClient(connection_file=os.path.join(jupyter_runtime_dir(), f"kernel-{sys.argv[1]}.json"))
+kc.load_connection_file(); kc.start_channels(); kc.wait_for_ready(timeout=60)
+print(kc.transport, end=" ", flush=True)
+kc.execute_interactive("import sys; print(sys.executable)", timeout=30,
+    output_hook=lambda m: m["msg_type"] == "stream" and print(m["content"]["text"].strip()))
+' "$kid" 2>/dev/null)
+check "a notebook kernel runs code with the venv's Python ($exe)" '[ "$exe" = "/home/$U1/.qinglab-smoke-venv/bin/python" ]'
+# Kernel channels must be Unix sockets in the user's private runtime folder:
+# TCP ports in this shared container would let other accounts read the output.
+# (ipykernel still opens one receive-only TCP pipe for forked subprocesses; it
+# sends nothing and drops messages that lack a per-kernel secret.)
+check "kernel channels use Unix sockets, not TCP ports ($tr)" '[ "$tr" = ipc ]'
+[ -n "$kid" ] && api -o /dev/null -X DELETE "$B/user/$U1/api/kernels/$kid"
 
 echo "== marimo and proxied apps"
 sp=$(api "$B/user/$U1/server-proxy/servers-info" | json '" ".join(s["name"] for s in d["server_processes"])')
