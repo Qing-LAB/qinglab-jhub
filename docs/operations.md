@@ -10,12 +10,12 @@ proxy reloads, and running jobs keep going.
 | Action | Running jobs |
 |---|---|
 | Certificate renewal (deploy hook) | keep running |
-| `docker compose restart`, `up -d` after a change, a host reboot | stopped |
+| `docker compose restart`, `up -d` after a change, `up -d --force-recreate` after editing `users.txt`, a host reboot | stopped |
 
 ## Add or remove a user
 
-Edit `$JHUB_SITE_DIR/users.txt`, then restart the hub. Full procedure with
-examples: [users.md](users.md).
+Edit `$JHUB_SITE_DIR/users.txt`, check it, then recreate the container.
+Full procedure with examples: [users.md](users.md).
 
 ## Update the software
 

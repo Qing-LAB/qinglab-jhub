@@ -1,13 +1,16 @@
 # qinglab-jhub accounts. Copy to <JHUB_SITE_DIR>/users.txt on the server.
 # That file holds real login names, so it never goes into git.
 #
-# Format: username  uid  [admin]
+# Format: username  uid  [admin | retired]
 # - username: exactly the login name the university returns.
-# - uid: must equal the owner of the user's existing home directory,
-#   so files keep their owner. Never reuse a retired uid.
-# - admin: optional; marks a JupyterHub administrator.
+# - uid: must equal the owner of the user's existing home directory, so
+#   files keep their owner. Every uid in this file must be different.
+# - admin: a JupyterHub administrator. The first admin also owns the top of
+#   the shared folder.
+# - retired: a former user. They can't log in, but the line keeps their uid
+#   reserved, because it still owns their files.
 #
-# Only accounts listed here can log in. See docs/users.md.
+# Only accounts listed here, and not retired, can log in. See docs/users.md.
 alice   1000   admin
 bob     1001
-# retired, never reuse:
+carol   1002   retired

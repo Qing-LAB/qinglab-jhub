@@ -33,8 +33,8 @@ Panel (in JupyterLab: File → Hub Control Panel).
   jupyter-server-proxy and ipykernel. Nobody can change it, so it always
   works, and it is updated with the server. Logging in starts this one.
 - **Named servers: your own environments.** Under "Named Servers", type a
-  name (letters, digits, `-`, `_`), for example `mylab`, and click "Add New
-  Server". Its first start copies the basic environment to
+  name (lowercase letters, digits and `-`, starting with a letter), for
+  example `mylab`, and click "Add New Server". Its first start copies the basic environment to
   `~/.jupyter-envs/mylab`, and from then on it is yours to change. It opens
   at `/user/<you>/mylab/`. You can have several, and run them next to the
   default server.
@@ -80,6 +80,8 @@ mv ~/.jupyter-envs/mylab ~/.jupyter-envs/mylab-old
 ```
 
 The next start of `mylab` makes a fresh copy of the basic environment.
+A first start that was interrupted leaves a folder
+`~/.jupyter-envs/mylab.partial-…`, which is never used; delete it.
 
 ### Remove one
 

@@ -69,7 +69,7 @@ COPY --from=uv /uv /uvx /usr/local/bin/
 
 # The hub's software and the basic JupyterLab environment, in one venv. It is
 # relocatable: a user's named server runs from a copy of it in their home,
-# ~/.jupyter-envs/<name>, which they can extend (docker/singleuser.sh).
+# ~/.jupyter-envs/<name>, which they can extend (hub/qinglab_jhub/spawner.py).
 RUN uv venv --relocatable --python /usr/bin/python3 "$HUB_VENV" \
     && uv pip install --python "$HUB_VENV/bin/python" --no-cache \
         "jupyterhub==${JUPYTERHUB_VERSION}" \
@@ -81,12 +81,21 @@ RUN uv venv --relocatable --python /usr/bin/python3 "$HUB_VENV" \
         "marimo-jupyter-extension==${MARIMO_EXT_VERSION}" \
         "ipykernel==${IPYKERNEL_VERSION}"
 
+# qinglab-jhub's JupyterHub plugins (hub/qinglab_jhub), installed as a package.
+RUN --mount=type=bind,source=hub,target=/src,rw \
+    uv pip install --python "$HUB_VENV/bin/python" --no-cache --no-deps /src
+
+# New homes get the link ~/shared -> /mnt/shared (useradd copies /etc/skel).
+RUN ln -s /mnt/shared /etc/skel/shared
+
 COPY hub/jupyterhub_config.py /opt/jupyterhub/
 COPY docker/jupyter_server_config.py /etc/jupyter/jupyter_server_config.py
-COPY --chmod=755 docker/entrypoint.sh docker/singleuser.sh /usr/local/sbin/
 
 EXPOSE 8000
 # JupyterHub answers /hub/health; HTTPS in production, HTTP in test mode.
 HEALTHCHECK --interval=1m --timeout=10s --start-period=1m \
     CMD curl -fsk https://localhost:8000/hub/health || curl -fs http://localhost:8000/hub/health || exit 1
-ENTRYPOINT ["/usr/local/sbin/entrypoint.sh"]
+# qinglab-jhub-start prepares the container (hub/qinglab_jhub/start.py), then
+# runs the command.
+ENTRYPOINT ["/opt/jupyterhub/venv/bin/qinglab-jhub-start"]
+CMD ["/opt/jupyterhub/venv/bin/jupyterhub", "-f", "/opt/jupyterhub/jupyterhub_config.py"]

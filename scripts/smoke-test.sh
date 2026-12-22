@@ -4,46 +4,50 @@
 #   scripts/smoke-test.sh [env-file]        (default: .env.test)
 #
 # Logs in with the test passwords, starts user servers, then checks: login
-# rules, accounts and home permissions, umask, the default server on the basic
-# environment, a named server on the user's own environment (and an extension
-# added to it), the GPU, user kernels (and that their channels are Unix
-# sockets, not TCP ports), marimo,
-# proxied apps, JupyterLab's home-rooted file browser, the shared folder, the
-# certificate-reload path (proxy restart), hub state and the shared folder
-# across a restart, and the mount safety check.
+# rules (users.txt decides, not the hub's database), accounts and home
+# permissions, umask, the default server on the basic environment, a named
+# server on the user's own environment (and an extension added to it), the
+# GPU, user kernels (and that their channels are Unix sockets, not TCP ports),
+# marimo, proxied apps, JupyterLab's home-rooted file browser, the shared
+# folder, the certificate-reload path (proxy restart), hub state, admin rights
+# and the shared folder across a restart, and the mount safety check.
 #
-# Uses the first admin and the first regular user in the instance's users.txt.
-# It restarts the instance near the end, which stops user servers. What it
-# creates (a venv, a kernel and a named server with its environment in the
-# regular user's home, a file in the shared folder, an API token) is removed
-# again. It changes no permissions on existing data, except the mode of the
-# shared folder's top, which it changes once to check that the hub sets it
-# again at the restart. Needs docker, curl and python3 on the host, and
-# network access for the packages it installs.
+# Uses the first admin, the first regular user and the first retired account
+# (if any) in the instance's users.txt, as the hub reads it. It restarts the
+# instance near the end, which stops user servers. What it creates (a venv, a
+# kernel and a named server with its environment in the regular user's home,
+# a file in the shared folder, a user known only to the hub's database, an API
+# token) is removed again. It changes no permissions on existing data, except
+# the mode of the shared folder's top, which it changes once to check that the
+# hub sets it again at the restart. Needs docker, curl and python3 on the
+# host, and network access for the packages it installs.
 set -u
 cd "$(dirname "$0")/.."
 ENV_FILE="${1:-.env.test}"
 [ -f "$ENV_FILE" ] || { echo "$ENV_FILE is missing"; exit 2; }
-set -a; . "./$ENV_FILE"; set +a
+settings=$(scripts/settings.py "$ENV_FILE") || exit 2
+eval "$settings"
 # Only ever against a test instance: test login, 127.0.0.1 only, and folders
 # other than the real ones in .env.
-if [ "${JHUB_AUTH:-}" != test ] || [ "${JHUB_BIND_IP:-}" != 127.0.0.1 ]; then
+if [ "$JHUB_AUTH" != test ] || [ "$JHUB_BIND_IP" != 127.0.0.1 ]; then
     echo "Run this only against a test instance (JHUB_AUTH=test, JHUB_BIND_IP=127.0.0.1 in $ENV_FILE)."; exit 2
 fi
 if [ -f .env ] && [ "$ENV_FILE" != .env ]; then
+    real=$(scripts/settings.py .env | sed 's/^/REAL_/') || { echo "Compose can't read .env, so it can't be compared. Refusing."; exit 2; }
+    eval "$real"
     for v in JHUB_HOME_DIR JHUB_SHARED_DIR JHUB_SITE_DIR; do
-        real=$(sed -n "s/^$v=//p" .env | tail -1)
-        if [ -n "$real" ] && [ "$real" = "${!v}" ]; then
+        r="REAL_$v"
+        if [ "$(realpath -m "${!r}")" = "$(realpath -m "${!v}")" ]; then
             echo "$ENV_FILE uses the same $v as .env, which holds real data. Refusing."; exit 2
         fi
     done
 fi
 
-C="${JHUB_CONTAINER:-qinglab-jhub}"
-IMAGE="${JHUB_IMAGE:-qinglab-jhub:latest}"
-H="${JHUB_HOSTNAME:-localhost}"; P="$JHUB_PORT"
+C=$(docker compose --env-file "$ENV_FILE" ps -q hub)
+IMAGE="$JHUB_IMAGE"
+H="$JHUB_HOST"; P="$JHUB_PORT"
 IP=127.0.0.1
-SCHEME=http; [ -n "${TLS_CERT_NAME:-}" ] && SCHEME=https
+SCHEME=http; [ -n "$TLS_CERT_NAME" ] && SCHEME=https
 B="$SCHEME://$H:$P"
 CURL=(curl -s --max-time 30 --resolve "$H:$P:$IP")
 UNLISTED=qinglab-smoke-unlisted
@@ -57,15 +61,20 @@ skip() { echo "SKIP  $*"; }
 check() { if eval "$2"; then pass "$1"; else fail "$1"; fi; }
 json() { python3 -I -c "import json,sys; d=json.load(sys.stdin); print($1)" 2>/dev/null; }
 
-docker ps --filter "name=^${C}$" -q | grep -q . \
-    || { echo "Container $C is not running: docker compose --env-file $ENV_FILE up -d"; exit 2; }
-GROUP=$(docker exec "$C" printenv JHUB_SHARED_GROUP); GID=$(docker exec "$C" printenv JHUB_SHARED_GID)
-read -r ADMIN ADMIN_UID < <(awk '$1 !~ /^#/ && NF>=3 && $3=="admin" {print $1, $2; exit}' "$JHUB_SITE_DIR/users.txt")
-read -r U1 U1_UID < <(awk '$1 !~ /^#/ && NF>=2 && $3!="admin" {print $1, $2; exit}' "$JHUB_SITE_DIR/users.txt")
-if [ -z "${ADMIN:-}" ] || [ -z "${U1:-}" ]; then
+[ -n "$C" ] || { echo "The test instance is not running: docker compose --env-file $ENV_FILE up -d"; exit 2; }
+GROUP="$JHUB_SHARED_GROUP"; GID="$JHUB_SHARED_GID"
+# The accounts, as the hub itself reads users.txt.
+read -r ADMIN ADMIN_UID U1 U1_UID RETIRED < <(docker exec "$C" /opt/jupyterhub/venv/bin/python -I -c '
+from qinglab_jhub import USERS_FILE, accounts
+users = accounts.load(USERS_FILE)
+admin = next(u for u in users if u.admin)
+user = next((u for u in users if not (u.admin or u.retired)), None)
+retired = next((u.name for u in users if u.retired), "-")
+print(admin.name, admin.uid, user.name if user else "-", user.uid if user else "-", retired)')
+if [ -z "${ADMIN:-}" ] || [ "${U1:--}" = - ]; then
     echo "users.txt needs at least one admin and one regular user for this test."; exit 2
 fi
-echo "Testing $B (container $C) with admin '$ADMIN' and user '$U1'"
+echo "Testing $B (project $COMPOSE_PROJECT_NAME) with admin '$ADMIN' and user '$U1'"
 
 login() {  # user password -> HTTP status of the login POST
     rm -f "$TMP/$1"
@@ -98,6 +107,11 @@ check "$U1 (listed user) logs in" '[ "$(login "$U1" "$JHUB_TEST_PASSWORD")" = 30
 check "an unlisted name is refused" '[ "$(login "$UNLISTED" "$JHUB_TEST_PASSWORD")" = 403 ]'
 check "admin $ADMIN is refused with the user password" '[ "$(login "$ADMIN" "$JHUB_TEST_PASSWORD")" = 403 ]'
 check "admin $ADMIN logs in with the admin password" '[ "$(login "$ADMIN" "$JHUB_TEST_ADMIN_PASSWORD")" = 302 ]'
+if [ "$RETIRED" != - ]; then
+    check "retired account $RETIRED is refused" '[ "$(login "$RETIRED" "$JHUB_TEST_PASSWORD")" = 403 ]'
+else
+    skip "retired accounts: users.txt has none"
+fi
 
 x=$(awk '$6=="_xsrf"{print $7}' "$TMP/$ADMIN" | tail -1)
 TOK=$("${CURL[@]}" -c "$TMP/$ADMIN" -b "$TMP/$ADMIN" -H "X-XSRFToken: $x" -H "Content-Type: application/json" \
@@ -105,6 +119,13 @@ TOK=$("${CURL[@]}" -c "$TMP/$ADMIN" -b "$TMP/$ADMIN" -H "X-XSRFToken: $x" -H "Co
 TOKEN=$(printf '%s' "$TOK" | json 'd["token"]'); TOKEN_ID=$(printf '%s' "$TOK" | json 'd["id"]')
 if [ -z "$TOKEN" ]; then fail "admin can create an API token (needed for the remaining checks)"; exit 1; fi
 pass "admin can create an API token"
+
+# A user the hub's database knows, but users.txt doesn't (as after removing a
+# line), can't log in.
+DBONLY=qinglab-smoke-dbonly
+api -o /dev/null -X POST "$B/hub/api/users/$DBONLY"
+check "a user known only to the hub's database is refused" '[ "$(login "$DBONLY" "$JHUB_TEST_PASSWORD")" = 403 ]'
+api -o /dev/null -X DELETE "$B/hub/api/users/$DBONLY"
 
 echo "== User servers"
 for u in "$U1" "$ADMIN"; do start_server "$u"; done
@@ -237,23 +258,33 @@ else
 fi
 
 echo "== Certificate reload (proxy restart) keeps sessions"
+# The same command as the certbot hook (scripts/install-cert-hooks.sh).
+PROXY_PID=/run/jupyterhub-proxy.pid
 before_user=$(docker exec "$C" pgrep -u "$U1" -f jupyterhub-singleuser | head -1)
-before_proxy=$(docker exec "$C" pgrep -f configurable-http-proxy | head -1)
-docker exec "$C" pkill -f configurable-http-proxy; sleep 12
-after_proxy=$(docker exec "$C" pgrep -f configurable-http-proxy | head -1)
+before_proxy=$(docker exec "$C" cat "$PROXY_PID")
+docker exec "$C" pkill -F "$PROXY_PID"; sleep 12
+after_proxy=$(docker exec "$C" cat "$PROXY_PID")
 after_user=$(docker exec "$C" pgrep -u "$U1" -f jupyterhub-singleuser | head -1)
 check "the hub restarted the proxy (pid $before_proxy -> $after_proxy)" '[ -n "$after_proxy" ] && [ "$after_proxy" != "$before_proxy" ]'
 check "$U1's server kept running (pid $before_user -> $after_user)" '[ -n "$before_user" ] && [ "$before_user" = "$after_user" ]'
 code=$(api -o /dev/null -w '%{http_code}' "$B/user/$U1/api/status")
 check "routes were restored (HTTP $code)" '[ "$code" = 200 ]'
 
-echo "== Hub state and the shared folder across a restart"
-# Change the top of the shared folder by hand; the hub must set it again.
+echo "== Hub state, admin rights and the shared folder across a restart"
+# Change the top of the shared folder by hand, and make $U1 an admin through
+# the hub's API; at the restart, the hub must set both back as configured.
 docker exec "$C" chmod 0775 /mnt/shared
+api -o /dev/null -X PATCH -H "Content-Type: application/json" -d '{"admin": true}' "$B/hub/api/users/$U1"
+a=$(api "$B/hub/api/users/$U1" | json 'd["admin"]')
+check "(setup) $U1 was made an admin through the API ($a)" '[ "$a" = True ]'
 docker compose --env-file "$ENV_FILE" restart >/dev/null 2>&1
 for i in $(seq 1 30); do [ "$("${CURL[@]}" -o /dev/null -w '%{http_code}' "$B/hub/health")" = 200 ] && break; sleep 2; done
 who=$(api "$B/hub/api/user" | json 'd["name"]')
 check "the API token still works after a restart ($who)" '[ "$who" = "$ADMIN" ]'
+a=$(api "$B/hub/api/users/$U1" | json '"admin" in d["roles"]')
+check "$U1 is no admin after the restart, as users.txt says (admin role: $a)" '[ "$a" = False ]'
+code=$("${CURL[@]}" -b "$TMP/$U1" -o /dev/null -w '%{http_code}' "$B/hub/admin")
+check "and $U1's session can't open the admin page (HTTP $code)" '[ "$code" = 403 ]'
 st=$(docker exec "$C" stat -c '%u %g %a' /mnt/shared)
 check "the hub sets the top of the shared folder again at start ($st)" '[ "$st" = "$WANT" ]'
 

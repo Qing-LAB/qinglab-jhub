@@ -1,0 +1,25 @@
+# qinglab-jhub's extensions to JupyterHub. Installed into the image's
+# environment by docker/Dockerfile, which pins the versions of everything else.
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "qinglab-jhub"
+version = "1.0.0"
+description = "JupyterHub extensions for qinglab-jhub: accounts, user environments, CAS login"
+requires-python = ">=3.10"
+dependencies = ["jupyterhub>=5", "python-cas>=1.7"]
+
+[project.scripts]
+qinglab-jhub-start = "qinglab_jhub.start:main"
+
+# Selected by name in jupyterhub_config.py, like JupyterHub's own classes.
+[project.entry-points."jupyterhub.authenticators"]
+cas = "qinglab_jhub.cas:CASAuthenticator"
+
+[project.entry-points."jupyterhub.spawners"]
+user-env = "qinglab_jhub.spawner:UserEnvSpawner"
+
+[tool.setuptools]
+packages = ["qinglab_jhub"]

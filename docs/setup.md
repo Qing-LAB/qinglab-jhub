@@ -1,10 +1,11 @@
 # Setting up a server
 
-Commands below assume the repository folder as the working directory. To use
-`.env` values in your shell, load them first:
+Commands below assume the repository folder as the working directory. They
+use the three folders from `.env`. Set them in your shell from Compose's
+reading of `.env` (Compose is the only reader of that file):
 
 ```bash
-set -a; . ./.env; set +a
+eval "$(scripts/settings.py | grep -E '^JHUB_(HOME|SHARED|SITE)_DIR=')"
 ```
 
 ## 1. Host prerequisites
@@ -34,9 +35,10 @@ sudo cp examples/users.example.txt "$JHUB_SITE_DIR/users.txt"
 sudo nano "$JHUB_SITE_DIR/users.txt"
 ```
 
-Use exactly the login name the university login returns. For someone who already has a home, use the uid that owns it
-(`stat -c %u <home>`). Never give a retired uid to someone new. Details and
-examples: [users.md](users.md).
+Use exactly the login name the university login returns. For someone who
+already has a home, use the uid that owns it (`stat -c %u <home>`). List
+former users as `retired`, so their uids stay reserved. Details and examples:
+[users.md](users.md).
 
 ## 4. Certificate (required for login)
 
@@ -48,17 +50,15 @@ browsers trust and that covers `JHUB_HOSTNAME`.
   server. The hub reads `$LETSENCRYPT_DIR/live/$TLS_CERT_NAME/` through
   `compose.tls.yaml`, mounted read-only. The private key is never copied
   anywhere.
-- **Keep it renewed.** Install the hooks once:
+- **Keep it renewed.** Install the deploy hook once:
   ```bash
   sudo scripts/install-cert-hooks.sh
   sudo certbot renew --dry-run
   ```
-  - After each successful renewal, the deploy hook restarts only the hub's
-    proxy, which picks up the new certificate. User sessions and running
-    jobs are not affected.
-  - If another container holds port 80, which certbot's standalone method
-    needs, set `PORT80_CONTAINER` in `.env` before running the script. That
-    container is then paused for about a minute during each renewal.
+  After each successful renewal, the hook restarts only the hub's proxy,
+  which picks up the new certificate. User sessions and running jobs are not
+  affected. How certbot proves the domain (for example, freeing port 80) is
+  the host's certbot setup, outside this project.
 - **Check it** any time: `scripts/preflight.sh` shows whether the certificate
   exists, its expiry date, and whether it covers `JHUB_HOSTNAME`.
 
@@ -66,35 +66,39 @@ browsers trust and that covers `JHUB_HOSTNAME`.
 
 The university's login server authenticates users: its usual page, its
 accounts, its MFA. The hub never sees passwords. It receives the login name,
-then checks `users.txt`. The hub talks to the login server through OIDC,
-using JupyterHub's official `oauthenticator`. Many university login servers
-that use CAS offer OIDC on the same server.
+then checks `users.txt`. The hub talks to the login server through OpenID
+Connect (OIDC), using the OIDC login of JupyterHub's official
+`oauthenticator`. Many university login servers that use CAS offer OIDC on
+the same server.
 
-The hub has to be registered once with the university's SSO team. Ask for:
+The hub has to be registered once with the university's SSO team. Below,
+the hub address is `https://<JHUB_HOSTNAME>:<JHUB_PORT>/`. Ask for:
 
 | Item | Value |
 |---|---|
 | Client type | Confidential client, authorization code flow |
-| Redirect (callback) URI | `<JHUB_PUBLIC_URL>hub/oauth_callback`, for example `https://hub.example.edu:8887/hub/oauth_callback`, plus one on a test port if you want to test in parallel |
+| Redirect (callback) URI | `<hub address>hub/oauth_callback`, for example `https://hub.example.edu:8887/hub/oauth_callback`, plus one on a test port if you want to test in parallel |
 | Scopes | `openid profile` |
 | Username | Which field carries the login name |
 
 Put the client ID and secret they issue in `.env` (`OAUTH_CLIENT_ID`,
-`OAUTH_CLIENT_SECRET`), and keep `.env` at mode 600. Set the three endpoint
-URLs to the provider that issued the client, from its discovery document
-(`<issuer>/.well-known/openid-configuration`). Any standard OIDC provider
+`OAUTH_CLIENT_SECRET`), and keep `.env` at mode 600. Set
+`OPENID_PROVIDER_URL` to the provider that issued the client: the address
+whose `/.well-known/openid-configuration` is its discovery document. The hub
+reads the login, token, user and logout addresses from that document, and
+checks the signature of the provider's ID tokens. Any standard OIDC provider
 works; only these values change.
 
 To see which field carries the login name, probe it on the test instance
 before going live:
 
-1. Set `OIDC_USERNAME_CLAIM=show-all-fields`, a field that doesn't exist, and
-   start the test instance.
-2. Log in once. The login fails on purpose, and the hub log lists every
-   field the provider sent:
-   `docker compose --env-file .env.test logs hub | grep "No show-all-fields found"`
+1. Set `OAUTH2_USERNAME_KEY=show-all-fields`, a field that doesn't exist,
+   and start the test instance.
+2. Log in once. The login fails on purpose, and oauthenticator's error in
+   the hub log lists every field the provider sent:
+   `docker compose --env-file .env.test logs hub | grep show-all-fields`
 3. Pick the field whose value is exactly the login name (such as `jdoe12`),
-   set `OIDC_USERNAME_CLAIM` to it, and run
+   set `OAUTH2_USERNAME_KEY` to it, and run
    `docker compose --env-file .env.test up -d`.
 4. Log in again. The log should show `User logged in: <login name>`.
 
@@ -112,21 +116,22 @@ needed either way.
 
 - CAS needs no client ID or secret. The CAS server only has to accept the
   hub's return address: `CAS_SERVICE_URL`, by default
-  `<JHUB_PUBLIC_URL>hub/login`. If an earlier service on the same host and
-  port was accepted at `<JHUB_PUBLIC_URL>login`, set that; JupyterHub forwards
-  it to `/hub/login`.
+  `<hub address>hub/login`. If an earlier service on the same host and port
+  was accepted at `<hub address>login`, set that; JupyterHub forwards it to
+  `/hub/login`.
 - The login name is the CAS user name. `users.txt` applies exactly as with
   OIDC: names not listed are refused.
 - Logging out of the hub also ends the university login session.
 - Check the redirect without logging in:
-  `curl -sk -o /dev/null -w '%{redirect_url}\n' <JHUB_PUBLIC_URL>hub/login`
+  `curl -sk -o /dev/null -w '%{redirect_url}\n' <hub address>hub/login`
   should print the CAS server's `login?service=` address with the return
   address in it. One real login confirms the rest.
 
-JupyterHub has no maintained CAS login package, so this one is about 40 lines
-in `hub/jupyterhub_config.py`: JupyterHub's documented Authenticator API plus
-the maintained `python-cas` library, which builds the CAS addresses and checks
-the login tickets (CAS protocol 3.0).
+JupyterHub has no maintained CAS login package, so this one is a JupyterHub
+authenticator plugin in this project, `hub/qinglab_jhub/cas.py`, selected by
+name (`cas`) like oauthenticator's. It uses JupyterHub's Authenticator API
+and the maintained `python-cas` library, which builds the CAS addresses and
+checks the login tickets (CAS protocol 3.0).
 
 ## 6. Shared folder
 

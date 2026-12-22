@@ -5,7 +5,6 @@
 users.txt
 compose.override.yaml
 compose.local.yaml
-site/
 state/
 *.sqlite
 *cookie_secret*
@@ -16,6 +15,8 @@ state/
 # Build and test byproducts.
 __pycache__/
 *.pyc
+*.egg-info/
+build/
 *.log
 
 # Editor and OS clutter.

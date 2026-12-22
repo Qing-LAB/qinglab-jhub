@@ -44,13 +44,13 @@ make the container safe to rebuild, update or replace.
 - Homes the hub creates get a link `shared -> /mnt/shared`. The hub never
   writes into an existing home.
 - A user's named server keeps its environment in the home, as
-  `~/.jupyter-envs/<name>` (about 350 MB each). Its first start copies the
+  `~/.jupyter-envs/<name>` (about 360 MB each). Its first start copies the
   image's basic environment there, working as that user (docs/user-guide.md).
 - Shared folder: the hub sets its top at every start (docs/setup.md, section
   6): owner = the first admin in `users.txt`, group = the shared group, mode
   `3775`. It never changes anything inside.
-- Content that existed before keeps its old group and mode. To let everyone edit an existing
-  folder, decide it once and run, after a snapshot:
+- Content that existed before keeps its old group and mode. To let everyone
+  edit an existing folder, decide it once and run, after a snapshot:
   ```bash
   sudo chgrp -R <gid> <folder>
   sudo chmod -R g+rwX <folder>

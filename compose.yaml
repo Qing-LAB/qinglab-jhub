@@ -1,4 +1,6 @@
-# qinglab-jhub. Site values come from .env (copy .env.example to .env).
+# qinglab-jhub. Site values come from .env (copy .env.example to .env); the
+# defaults are here. Compose is the only reader of .env: the scripts ask it
+# for the resolved values (docker compose config).
 #
 # Data stays on the host: homes, the shared folder and the site directory are
 # bind mounts. The container holds software only. See docs/storage.md.
@@ -18,25 +20,22 @@ services:
     build:
       context: .
       dockerfile: docker/Dockerfile
-    container_name: ${JHUB_CONTAINER:-qinglab-jhub}
-    hostname: ${JHUB_CONTAINER:-qinglab-jhub}
+    hostname: ${COMPOSE_PROJECT_NAME:-qinglab-jhub}
     restart: unless-stopped
     init: true
     ports:
       - "${JHUB_BIND_IP:-0.0.0.0}:${JHUB_PORT:?set JHUB_PORT in .env}:8000"
     environment:
       TZ: ${TZ:-UTC}
-      JHUB_PUBLIC_URL: ${JHUB_PUBLIC_URL:-}
+      # Unset: built from the host name and port. Set empty for a test
+      # instance reached through an SSH tunnel.
+      JHUB_PUBLIC_URL: ${JHUB_PUBLIC_URL-https://${JHUB_HOSTNAME:?set JHUB_HOSTNAME in .env}:${JHUB_PORT}/}
       JHUB_AUTH: ${JHUB_AUTH:-oidc}
       JHUB_TEST_PASSWORD: ${JHUB_TEST_PASSWORD:-}
       JHUB_TEST_ADMIN_PASSWORD: ${JHUB_TEST_ADMIN_PASSWORD:-}
-      OIDC_AUTHORIZE_URL: ${OIDC_AUTHORIZE_URL:-}
-      OIDC_TOKEN_URL: ${OIDC_TOKEN_URL:-}
-      OIDC_USERDATA_URL: ${OIDC_USERDATA_URL:-}
-      OIDC_LOGOUT_URL: ${OIDC_LOGOUT_URL:-}
-      OIDC_SCOPE: ${OIDC_SCOPE:-openid profile}
-      OIDC_USERNAME_CLAIM: ${OIDC_USERNAME_CLAIM:-preferred_username}
-      OIDC_LOGIN_SERVICE: ${OIDC_LOGIN_SERVICE:-University login}
+      # Read by oauthenticator itself (JHUB_AUTH=oidc).
+      OPENID_PROVIDER_URL: ${OPENID_PROVIDER_URL:-}
+      OAUTH2_USERNAME_KEY: ${OAUTH2_USERNAME_KEY:-preferred_username}
       OAUTH_CLIENT_ID: ${OAUTH_CLIENT_ID:-}
       OAUTH_CLIENT_SECRET: ${OAUTH_CLIENT_SECRET:-}
       CAS_SERVER_URL: ${CAS_SERVER_URL:-}

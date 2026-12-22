@@ -8,8 +8,9 @@ Nothing is copied.
 2. **Record who owns what.** For each home, note its folder name and owner
    uid (`ls -ln`). These become `users.txt`.
 3. **Retire accounts you're not keeping.** Move their homes into an archive
-   folder (a rename within one filesystem copies nothing). Keep their uids
-   out of `users.txt` for good.
+   folder (a rename within one filesystem copies nothing). List them in
+   `users.txt` as `retired`, so their uids stay reserved and they can't log
+   in.
 4. **Register the login.** Request the client registration (docs/setup.md,
    section 5) for the same host name and port as the old hub, so users keep
    their bookmark.
