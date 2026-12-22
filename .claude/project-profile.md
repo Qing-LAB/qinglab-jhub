@@ -93,7 +93,7 @@ Each fact has one owning document. The others link to it.
 
 | Document | Owns | Code that answers to it |
 |---|---|---|
-| README.md | What the system is, its layout, where each kind of setting is changed. It describes and links; it states no rule another document owns | — |
+| README.md | What the system is, who it suits, what a server needs (in short, linking setup §1), its layout and documents, where each kind of setting is changed, the licence. It describes and links; it states no rule another document owns | `LICENSE` |
 | `docs/storage.md` | The host folders, their markers and the mount checks; the owners and modes the hub sets (new homes, the shared folder's top, the state folder); snapshots and backups; moving to another server | `qinglab_jhub/__init__.py` (paths), `compose.yaml` mounts, `start.py` (mounts, homes, shared top, state), the Dockerfile's `/etc/skel` link |
 | `docs/users.md` | `users.txt`: format, the rules the start checks on accounts, the shared group's name and number, adding, removing, admins, retired accounts, the checker; what an admin can do | `accounts.py`, `start.py` (accounts), the accounts part of `jupyterhub_config.py`, `examples/users.example.txt` |
 | `docs/setup.md` | `.env` settings; the logins (OIDC, CAS) and their registration; the certificate (getting it, the renewal hook, checking it); the test instance | `compose*.yaml`, `.env.example`, `examples/test.env.example`, the address, TLS and login parts of `jupyterhub_config.py`, `cas.py`, `settings.py`, `preflight.sh`, `install-cert-hooks.sh` |

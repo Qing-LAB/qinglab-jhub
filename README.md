@@ -6,6 +6,25 @@ university handles authentication. They get JupyterLab, terminals, a GPU and
 a shared folder, and manage their own Python environments in their home
 directories ([user guide](docs/user-guide.md)).
 
+## Who it suits
+
+A research group whose members trust each other, as they would on one
+shared Unix machine: everyone works in one container, and only ordinary
+file permissions keep people's files apart (see Design below). It is not
+meant for users who must be isolated from each other, such as a large class
+or the public; for that, JupyterHub's own one-container-per-user setups
+(DockerSpawner, or Zero to JupyterHub on Kubernetes) fit better.
+
+## What a server needs
+
+Docker Engine with Compose; for a GPU, the NVIDIA driver and container
+toolkit; a certificate for the hub's host name from certbot; the
+university's login (OpenID Connect, or CAS as a fallback; setup, section 5);
+and host folders for the homes, the shared folder and the
+hub's own files, ideally on ZFS. Details and versions:
+[setup, section 1](docs/setup.md#1-host-prerequisites) and
+[storage](docs/storage.md).
+
 ## Design
 
 - **One image, one container.** On the server, the project adds a locally
@@ -81,7 +100,8 @@ directories ([user guide](docs/user-guide.md)).
 | `scripts/smoke-test.sh` | End-to-end test of a running test instance (logins, servers, kernels, GPU, sharing, reloads) |
 | `scripts/install-cert-hooks.sh` | Installs the certbot deploy hook, which reloads the proxy after a renewal |
 | `.env.example`, `examples/` | Templates: site settings, test instance, user list |
-| `docs/` | Storage, setup, managing users, operations, user guide, migrating from an older hub |
+| `docs/` | The documents listed under [Documentation](#documentation) |
+| `LICENSE` | MIT + No Claude (MITNC-1.0) |
 | `.claude/project-profile.md` | Rules for changing the project (data safety, standard components, plugins, one home per setting), and the map its reviews use |
 
 ## Configuration
@@ -89,14 +109,26 @@ directories ([user guide](docs/user-guide.md)).
 | What | Where | To apply a change |
 |---|---|---|
 | Everything about this server: names, port, address, login provider and client, folders, certificate, group, optional parts (`COMPOSE_FILE`) | `.env`, from `.env.example` | `docker compose up -d` |
-| Who can log in, their uid, who is admin or retired | `users.txt` in the site folder | Recreate the container (docs/users.md, "Apply a change") |
-| Software versions | `ARG` lines in `docker/Dockerfile` | Build and test the test image, then promote it (docs/operations.md) |
+| Who can log in, their uid, who is admin or retired | `users.txt` in the site folder | Recreate the container ([users, "Apply a change"](docs/users.md#apply-a-change)) |
+| Software versions | `ARG` lines in `docker/Dockerfile` | Build and test the test image, then promote it ([operations](docs/operations.md#update-the-software)) |
 
 ## Quick start
 
 1. Settings, storage, accounts, certificate and login registration:
-   docs/setup.md, its start and sections 1 to 6.
-2. Test on a separate instance, then go live: docs/setup.md, section 7.
+   [setup](docs/setup.md), its start and sections 1 to 6.
+2. Test on a separate instance, then go live:
+   [setup, section 7](docs/setup.md#7-test-first-then-go-live).
+
+## Documentation
+
+| Document | For | What it covers |
+|---|---|---|
+| [setup.md](docs/setup.md) | The administrator, once per server | Settings, host, folders, accounts, certificate, login registration, test, going live |
+| [storage.md](docs/storage.md) | The administrator | What the host folders must provide, what the hub sets on them, snapshots and backups, moving to another server |
+| [users.md](docs/users.md) | The administrator | `users.txt`: who can log in, uids, admins, retired accounts; applying a change |
+| [operations.md](docs/operations.md) | The administrator | What stops running jobs, updating the software, certificates, the login secret, logs and status, backups |
+| [migration.md](docs/migration.md) | The administrator, once | Replacing an older hub without changing its data |
+| [user-guide.md](docs/user-guide.md) | Everyone who logs in | Files and sharing, JupyterLab environments, Python environments for notebooks, the GPU, marimo and web apps, privacy, files from an older hub, long jobs |
 
 ## What's included
 
@@ -105,5 +137,12 @@ JupyterLab, ipykernel, jupyter-server-proxy, marimo with its JupyterLab
 launcher, uv, Python, CUDA (with `nvcc`), compilers and common command-line
 tools. The main versions are pinned in `docker/Dockerfile`; their
 dependencies are resolved when the image is built, which is why every build
-is tested before it goes live (docs/operations.md). This is the basic
-environment; users' own environments start as copies of it.
+is tested before it goes live ([operations](docs/operations.md)). This is
+the basic environment; users' own environments start as copies of it.
+
+## License
+
+MIT + No Claude License (MITNC-1.0), SPDX identifier
+`LicenseRef-MITNC-1.0`: the MIT license's terms for everyone except
+Anthropic, its affiliates and their systems. It is source-available, not an
+OSI open-source license. The full text is in [LICENSE](LICENSE).
