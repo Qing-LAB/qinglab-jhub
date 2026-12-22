@@ -6,7 +6,9 @@
 # hub's state are mounted from the host (see compose.yaml), so rebuilding or
 # replacing the image never touches user data.
 #
-# Every version is pinned here. Change them on purpose, then rebuild.
+# The versions of the main components are pinned here; change them on
+# purpose. Their dependencies are resolved at each build, so every build is
+# tested before it goes live (docs/operations.md).
 
 # CUDA base: keep its version at or below what the host driver supports
 # (nvidia-smi shows "CUDA Version"); newer images refuse to start.
@@ -35,8 +37,6 @@ ARG OAUTHENTICATOR_VERSION=17.6.0
 ARG PYTHON_CAS_VERSION=1.7.2
 # Build backend that packages hub/qinglab_jhub (hub/pyproject.toml).
 ARG SETUPTOOLS_VERSION=84.2.1
-# LaTeX and pandoc for notebook-to-PDF export add several GB.
-ARG INSTALL_LATEX=false
 
 ENV DEBIAN_FRONTEND=noninteractive \
     LANG=C.UTF-8 \
@@ -53,10 +53,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         python3 python3-dev python3-venv python-is-python3 \
         vim nano less htop tmux screen tree zip unzip bzip2 xz-utils file \
         tzdata procps iproute2 \
-    && if [ "$INSTALL_LATEX" = "true" ]; then \
-        apt-get install -y --no-install-recommends \
-            texlive-xetex texlive-fonts-recommended texlive-plain-generic pandoc; \
-       fi \
     && rm -rf /var/lib/apt/lists/*
 
 # Node and the JupyterHub proxy, from the stage above.
@@ -91,13 +87,14 @@ RUN --mount=type=bind,source=hub,target=/src,rw --mount=type=tmpfs,target=/tmp \
         --build-constraints /tmp/build-constraints.txt /src
 
 # New homes get the link ~/shared -> /mnt/shared (useradd copies /etc/skel).
+# /mnt/shared is SHARED_DIR in hub/qinglab_jhub/__init__.py.
 RUN ln -s /mnt/shared /etc/skel/shared
 
 COPY hub/jupyterhub_config.py /opt/jupyterhub/
 COPY docker/jupyter_server_config.py /etc/jupyter/jupyter_server_config.py
 
 EXPOSE 8000
-# JupyterHub answers /hub/health; HTTPS in production, HTTP in test mode.
+# JupyterHub answers /hub/health: HTTPS with a certificate, else HTTP.
 HEALTHCHECK --interval=1m --timeout=10s --start-period=1m \
     CMD curl -fsk https://localhost:8000/hub/health || curl -fs http://localhost:8000/hub/health || exit 1
 # qinglab-jhub-start prepares the container (hub/qinglab_jhub/start.py), then

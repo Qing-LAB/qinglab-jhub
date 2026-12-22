@@ -1,8 +1,13 @@
 # Setting up a server
 
-Commands below assume the repository folder as the working directory. They
-use the three folders from `.env`. Set them in your shell from Compose's
-reading of `.env` (Compose is the only reader of that file):
+Commands below run in the repository folder. First the site settings:
+
+```bash
+cp -n .env.example .env && chmod 600 .env    # -n: never over an existing one; then edit it for this server
+```
+
+The commands below use the three folders from `.env`. Set them in your shell
+from Compose's reading of `.env` (Compose is the only reader of that file):
 
 ```bash
 eval "$(scripts/settings.py | grep -E '^JHUB_(HOME|SHARED|SITE)_DIR=')"
@@ -21,24 +26,24 @@ eval "$(scripts/settings.py | grep -E '^JHUB_(HOME|SHARED|SITE)_DIR=')"
 
 ## 2. Storage
 
-Read [storage.md](storage.md). Then create the folders and markers:
+Read [storage.md](storage.md). Then create the folders and markers. They
+are new, empty folders; on a server that had an older hub, never use its
+folders (docs/migration.md).
 
 ```bash
-sudo install -d -m 755 "$JHUB_HOME_DIR" "$JHUB_SHARED_DIR" "$JHUB_SITE_DIR"
+sudo mkdir -p -m 755 "$JHUB_HOME_DIR" "$JHUB_SHARED_DIR" "$JHUB_SITE_DIR"
 sudo touch "$JHUB_HOME_DIR/.qinglab-jhub-home" "$JHUB_SHARED_DIR/.qinglab-jhub-shared"
 ```
 
 ## 3. Accounts
 
 ```bash
-sudo cp examples/users.example.txt "$JHUB_SITE_DIR/users.txt"
+sudo cp -n examples/users.example.txt "$JHUB_SITE_DIR/users.txt"   # -n: never over an existing one
 sudo nano "$JHUB_SITE_DIR/users.txt"
 ```
 
-Use exactly the login name the university login returns. For someone who
-already has a home, use the uid that owns it (`stat -c %u <home>`). List
-former users as `retired`, so their uids stay reserved. Details and examples:
-[users.md](users.md).
+One line per person: their login name and uid, and who is admin. The rules
+for each field, and how to check the file: [users.md](users.md).
 
 ## 4. Certificate (required for login)
 
@@ -50,17 +55,22 @@ browsers trust and that covers `JHUB_HOSTNAME`.
   server. The hub reads `$LETSENCRYPT_DIR/live/$TLS_CERT_NAME/` through
   `compose.tls.yaml`, mounted read-only. The private key is never copied
   anywhere.
-- **Keep it renewed.** Install the deploy hook once:
+- **Keep it renewed.** Install certbot's deploy hook once:
   ```bash
-  sudo scripts/install-cert-hooks.sh
-  sudo certbot renew --dry-run
+  sudo scripts/install-cert-hooks.sh      # prints the hook's path
+  sudo certbot renew --dry-run            # checks the renewal itself
   ```
-  After each successful renewal, the hook restarts only the hub's proxy,
-  which picks up the new certificate. User sessions and running jobs are not
-  affected. How certbot proves the domain (for example, freeing port 80) is
-  the host's certbot setup, outside this project.
-- **Check it** any time: `scripts/preflight.sh` shows whether the certificate
-  exists, its expiry date, and whether it covers `JHUB_HOSTNAME`.
+  After each successful renewal, certbot runs the hook, which restarts only
+  the hub's proxy; the new proxy reads the new certificate. User sessions and
+  running jobs are not affected. A dry run skips deploy hooks, so the hook
+  itself is run once by hand when the hub first runs (section 7, going
+  live). How certbot proves the domain (for example, freeing port 80) is the
+  host's certbot setup, outside this project. If the repository moves, run
+  the install script again.
+- **Check it** any time: `sudo scripts/preflight.sh` shows whether the
+  certificate exists, whether it has expired, its expiry date, and whether it
+  covers `JHUB_HOSTNAME`. It needs `sudo` because certbot keeps certificates
+  readable by root only.
 
 ## 5. University login (one-time registration)
 
@@ -89,8 +99,10 @@ reads the login, token, user and logout addresses from that document, and
 checks the signature of the provider's ID tokens. Any standard OIDC provider
 works; only these values change.
 
-To see which field carries the login name, probe it on the test instance
-before going live:
+To see which field carries the login name, probe it on a test instance
+before going live. It needs the university login: use the OIDC variant at
+the end of `examples/test.env.example`, and put your own login name in that
+instance's `users.txt` (section 7).
 
 1. Set `OAUTH2_USERNAME_KEY=show-all-fields`, a field that doesn't exist,
    and start the test instance.
@@ -98,7 +110,7 @@ before going live:
    the hub log lists every field the provider sent:
    `docker compose --env-file .env.test logs hub | grep show-all-fields`
 3. Pick the field whose value is exactly the login name (such as `jdoe12`),
-   set `OAUTH2_USERNAME_KEY` to it, and run
+   set `OAUTH2_USERNAME_KEY` to it in `.env.test` and in `.env`, and run
    `docker compose --env-file .env.test up -d`.
 4. Log in again. The log should show `User logged in: <login name>`.
 
@@ -122,6 +134,8 @@ needed either way.
 - The login name is the CAS user name. `users.txt` applies exactly as with
   OIDC: names not listed are refused.
 - Logging out of the hub also ends the university login session.
+- After a CAS login, users land on the hub's start page, not on the page
+  they had opened (OIDC returns them to that page).
 - Check the redirect without logging in:
   `curl -sk -o /dev/null -w '%{redirect_url}\n' <hub address>hub/login`
   should print the CAS server's `login?service=` address with the return
@@ -135,32 +149,32 @@ checks the login tickets (CAS protocol 3.0).
 
 ## 6. Shared folder
 
-The hub sets the top of the shared folder at every start, and nothing inside
-it: owner = the first account marked `admin` in `users.txt`, group = the
-shared group (`JHUB_SHARED_GROUP`), mode `3775`. There is nothing to run by
-hand; to hand the folder to another admin, change `users.txt` and restart.
-
-- Everyone can create folders at the top of the shared folder.
-- New folders and files belong to the shared group and are group-writable
-  (setgid bit, plus umask 002 in user servers), so everyone can work in them.
-- Only the person who created a top-level folder, or the admin, can rename
-  or delete it (sticky bit). Inside a folder, members can edit and delete
-  each other's files; that is what sharing means.
-- Work in folders. A file placed directly at the top can be edited only by
-  its owner, because the kernel's `fs.protected_regular` protection applies
-  to sticky folders.
-
-Content that was there before keeps its own owner, group and mode; see
-docs/storage.md to open up an existing folder.
+There is nothing to run by hand. The hub sets the top of the shared folder
+at every start, and nothing inside it (docs/storage.md, "Owners and modes the
+hub sets"). What users can do there: docs/user-guide.md, "Your files".
 
 ## 7. Test first, then go live
 
-Test with a separate instance that uses throwaway folders, a test login and
-port 18887 on 127.0.0.1 only:
+Test with a separate instance that uses throwaway folders, a test login,
+port 18887 on 127.0.0.1 only, and its own image name (`qinglab-jhub:test`).
+First its settings; edit them (its folders and test passwords; after the
+login probe of section 5, also put back the lines its OIDC variant changed):
 
 ```bash
-cp examples/test.env.example .env.test && chmod 600 .env.test   # then edit
-scripts/preflight.sh .env.test
+cp -n examples/test.env.example .env.test && chmod 600 .env.test   # -n: never over an existing one
+```
+
+Then its folders, in your shell:
+
+```bash
+eval "$(scripts/settings.py .env.test | grep -E '^JHUB_(HOME|SHARED|SITE)_DIR=')"
+```
+
+Set it up like the real one: sections 2 and 3, with a test `users.txt` that
+has at least one admin and one regular user. Then:
+
+```bash
+sudo scripts/preflight.sh .env.test
 docker compose --env-file .env.test build
 docker compose --env-file .env.test up -d
 scripts/smoke-test.sh .env.test            # end-to-end checks; must end with ALL CHECKS PASSED
@@ -183,14 +197,16 @@ grep -E '^JHUB_TEST_(ADMIN_)?PASSWORD=' .env.test
 ```
 
 The smoke test uses the first admin and the first regular user in the test
-`users.txt`. It restarts the test instance once, and removes what it creates.
-The smoke test also checks the shared folder's top (section 6) and that
-the hub sets it again after a restart.
+`users.txt`. It recreates the test instance's container once, and removes
+what it creates.
 
-Then go live with the real `.env`:
+Then go live with the real `.env`, on the image the test passed:
 
 ```bash
-scripts/preflight.sh
+sudo scripts/preflight.sh
+docker tag qinglab-jhub:test qinglab-jhub:latest   # the test image becomes the real hub's
 docker compose up -d
-docker compose logs -f hub
+docker compose logs -f hub   # until "JupyterHub is now running" (or a refusal); then Ctrl-C
+sudo <the hook's path>       # once (section 4), now that the hub runs: restarts only the proxy
+docker compose logs -f hub   # the proxy starting again within seconds; then Ctrl-C
 ```

@@ -4,9 +4,10 @@
     eval "$(scripts/settings.py [env-file])"        (default: .env)
 
 Compose is the only reader of the env file and of the defaults in
-compose.yaml. The other scripts take their values from here instead of
-reading .env themselves. The paths inside the container come from the
-qinglab_jhub package, like everywhere else. Values are quoted for the shell.
+compose.yaml; it refuses a missing env file. The other scripts take their
+values from here instead of reading .env themselves. The paths inside the
+container come from the qinglab_jhub package, like everywhere else, and are
+printed under the package's names. Values are quoted for the shell.
 """
 
 import json
@@ -19,7 +20,8 @@ from urllib.parse import urlsplit
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, "hub"))
 sys.dont_write_bytecode = True  # leave no __pycache__ in the repository
-from qinglab_jhub import CERT_DIR, HOME_ROOT, PROXY_PID_FILE, SHARED_DIR, SITE_DIR  # noqa: E402
+import qinglab_jhub  # noqa: E402
+from qinglab_jhub import CERT_DIR, HOME_ROOT, SHARED_DIR, SITE_DIR  # noqa: E402
 
 env_file = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else os.path.join(REPO, ".env"))
 result = subprocess.run(
@@ -45,7 +47,6 @@ settings = {
     "JHUB_AUTH": env.get("JHUB_AUTH", ""),
     "JHUB_BIND_IP": port["host_ip"],
     "JHUB_PORT": port["published"],
-    "JHUB_PUBLIC_URL": public_url,
     # The host name the scripts connect to: from the public address, else the
     # certificate's name, else (a plain-HTTP test instance) localhost.
     "JHUB_HOST": urlsplit(public_url).hostname or env.get("TLS_CERT_NAME") or "localhost",
@@ -55,7 +56,6 @@ settings = {
     "JHUB_HOME_DIR": mounts[HOME_ROOT],
     "JHUB_SHARED_DIR": mounts[SHARED_DIR],
     "JHUB_SITE_DIR": mounts[SITE_DIR],
-    "PROXY_PID_FILE": PROXY_PID_FILE,
     "JHUB_SHARED_GROUP": env.get("JHUB_SHARED_GROUP", ""),
     "JHUB_SHARED_GID": env.get("JHUB_SHARED_GID", ""),
     # "yes" if compose.gpu.yaml is in COMPOSE_FILE.
@@ -63,5 +63,8 @@ settings = {
     "JHUB_TEST_PASSWORD": env.get("JHUB_TEST_PASSWORD") or "",
     "JHUB_TEST_ADMIN_PASSWORD": env.get("JHUB_TEST_ADMIN_PASSWORD") or "",
 }
+# Paths inside the container.
+for name in ("HOME_ROOT", "SHARED_DIR", "SITE_DIR", "USERS_FILE", "HOME_MARKER", "SHARED_MARKER", "PROXY_PID_FILE"):
+    settings[name] = getattr(qinglab_jhub, name)
 for name, value in settings.items():
     print(f"{name}={shlex.quote(str(value))}")

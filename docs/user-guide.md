@@ -17,11 +17,13 @@ shared.
   group, so others can edit them. If your home has no such link, create it
   once in a terminal: `ln -s /mnt/shared ~/shared`.
   - Work in folders. Anyone can create a folder at the top of `/mnt/shared`;
-    only you, or the admin, can rename or delete a top-level folder you
-    created. A file placed directly at the top can be edited only by you.
+    only you, or the shared folder's owner (one of the hub's admins), can
+    rename or delete a top-level folder you created. A file placed directly
+    at the top can be edited only by you; the shared folder's owner's own
+    files there can be edited by everyone.
   - Inside a shared folder, everyone can edit and delete files.
-  - To let others read a folder but not change it: `chmod -R g-w <folder>`
-    (repeat after you add files).
+  - To let others read a folder but not change it:
+    `chmod -R g+rX,g-w <folder>` (repeat after you add files).
 
 ## Your JupyterLab environments
 
@@ -33,11 +35,12 @@ Panel (in JupyterLab: File → Hub Control Panel).
   jupyter-server-proxy and ipykernel. Nobody can change it, so it always
   works, and it is updated with the server. Logging in starts this one.
 - **Named servers: your own environments.** Under "Named Servers", type a
-  name (lowercase letters, digits and `-`, starting with a letter), for
-  example `mylab`, and click "Add New Server". Its first start copies the basic environment to
-  `~/.jupyter-envs/mylab`, and from then on it is yours to change. It opens
-  at `/user/<you>/mylab/`. You can have several, and run them next to the
-  default server.
+  name, for example `mylab`, and click "Add New Server". JupyterHub makes the
+  server's name from what you type (lowercase letters, digits and `-`); the
+  server's address `/user/<you>/mylab/` and its folder use that name. Its
+  first start copies the basic environment to `~/.jupyter-envs/mylab`, and
+  from then on it is yours to change. You can have several, and run them
+  next to the default server.
 
 ### Add packages to your own environment
 
@@ -82,9 +85,9 @@ mv ~/.jupyter-envs/mylab ~/.jupyter-envs/mylab-old
 The next start of `mylab` makes a fresh copy of the basic environment.
 While the first start of `mylab` copies the basic environment, the copy is
 `~/.jupyter-envs/mylab.partial`, and `mylab` refuses to start again until
-the copy is done. If the copy was interrupted (the hub restarted during
-it), the message stays: delete `~/.jupyter-envs/mylab.partial`, then start
-`mylab` again.
+the copy is done. If the copy was interrupted or failed (the hub restarted
+during it, or your home ran out of space), the message stays: free space if
+needed, delete `~/.jupyter-envs/mylab.partial`, then start `mylab` again.
 
 ### Remove one
 
@@ -95,7 +98,9 @@ the folder when you no longer need it: `rm -r ~/.jupyter-envs/mylab`.
 
 The default server has the new versions right away. Your own environments
 keep theirs. To move one to the new basic environment, put it aside as above,
-start it again, and re-add your packages.
+start it again, and re-add your packages. When the administrator announces
+a new Python version in the image, do this for each of them: copies of the
+old basic environment no longer start.
 
 ## Your own Python environments
 
@@ -161,8 +166,9 @@ Two things that don't work the way you might expect in notebooks:
 - `%pip install` fails with "No module named pip", because uv environments
   have no pip. Use the `uv pip` line above. (If you prefer `%pip`, create the
   environment with `uv venv --seed ...`, which adds pip.)
-- `!python` and `!pip` in a notebook cell run the server's programs, not your
-  environment's. Use `{sys.executable}` as above.
+- `!python` in a notebook cell runs the server's system Python
+  (`/usr/bin/python`), not your environment's, and there is no `pip`
+  command. Use `{sys.executable}` as above.
 
 ### GPU packages
 
@@ -223,25 +229,59 @@ separate (see marimo's documentation).
 
 ## TensorBoard and other web apps
 
-Start the app on a port from a terminal, then open it through the hub at
-`/user/<you>/proxy/<port>/`. For example:
+Start the app on a port from a terminal, from the environment it is
+installed in, then open it through the hub at `/user/<you>/proxy/<port>/`.
+For example, with TensorBoard installed in `~/envs/myproj`:
 
 ```bash
-tensorboard --logdir runs --port 6006
+~/envs/myproj/bin/tensorboard --logdir runs --port 6006
 # then open https://<hub address>/user/<you>/proxy/6006/
 ```
 
-From outside the server, only you can open that address. Other accounts on
-the server can still reach the port directly, so don't serve private data
-from an app that has no password of its own.
+From outside the server, only you and the hub's admins can open that
+address. Other accounts on the server can still reach the port directly, so
+don't serve private data from an app that has no password of its own.
 
 ## Privacy on a shared server
 
-- Your home is private: other users can't read it.
+- Your home is private: other users can't read it. The hub's admins can
+  open your servers, and so your files, from the hub's admin page, as an
+  administrator can on any shared machine.
 - Other users can see the commands you run (for example with `ps`),
   including everything typed after the command name. Never put a password
   or token on a command line; keep it in a file in your home instead.
 - Ports you open can be reached by other accounts on the server (see above).
+
+## Files from the older hub
+
+If this hub replaced an older one, your files from it are in
+`/mnt/old/home/<you>`, and the old shared folder is in `/mnt/old/shared`.
+Both are read-only: nothing there can be changed or lost. Copy what you
+still need, in a terminal. Copy a folder into `~/shared` only if it isn't
+there yet: if someone already copied it, work in their copy (copying again
+would replace their newer files with the old ones).
+
+- **Your own work**: into your home, as it was.
+  `cp -a /mnt/old/home/$USER/<folder> ~/`
+- **Work for the group**: into the shared folder, where others can edit it.
+  Use `cp -r`, not `cp -a`, so the copy joins the shared group, then make it
+  group-writable:
+  `cp -r /mnt/old/shared/<folder> ~/shared/ && chmod -R g+rwX ~/shared/<folder>`
+  (or copy from your old home).
+- **Data everyone should read but only you change**: the same copy, then
+  read-only for the group:
+  `cp -r <old folder> ~/shared/ && chmod -R g+rX,g-w ~/shared/<folder>`
+- **Environments, caches and settings** (`.local`, `.cache`, `.conda`,
+  `.jupyter`, old venvs): don't copy them. They were built for the old
+  server; build new environments instead (above).
+
+If `cp` says it can't open some files, only the old group, or only their
+owner, could read them: run the `chmod` part on its own, and ask the
+administrator about those files (docs/migration.md, step 6).
+
+What you copy belongs to you. For data too large to copy, ask the
+administrator, who can move it on the server instead. The old files stay
+available until the administrator announces that the view is closing.
 
 ## Long jobs
 

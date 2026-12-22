@@ -17,7 +17,12 @@ from traitlets import Float, Unicode
 
 
 class TimeoutSession(requests.Session):
-    """A requests session whose requests time out unless told otherwise."""
+    """A requests session whose requests time out unless told otherwise.
+
+    python-cas sets no timeout on its requests, and requests has none by
+    default, so a CAS server that doesn't answer would hold the login
+    forever. python-cas takes the session to use as its session argument.
+    """
 
     def __init__(self, timeout):
         super().__init__()

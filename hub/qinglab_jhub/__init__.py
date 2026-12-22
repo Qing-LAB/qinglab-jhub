@@ -1,19 +1,19 @@
 """qinglab-jhub's extensions to JupyterHub.
 
-Each module plugs into a standard extension point and is configured in
-jupyterhub_config.py like JupyterHub's own classes:
-
-- accounts  users.txt, the list of accounts. The only code that reads it.
-- start     the container's entry point (Docker ENTRYPOINT): checks the
-            mounts, creates the accounts, sets the top of the shared folder,
-            then runs the command given (Docker CMD: JupyterHub).
+- accounts  users.txt, the list of accounts. The only code that reads it;
+            used by start and by jupyterhub_config.py.
+- start     the container's entry point (Docker ENTRYPOINT): prepares the
+            container (its docstring lists what it checks and sets), then
+            runs the command given (Docker CMD: JupyterHub).
 - spawner   UserEnvSpawner, spawner "user-env": each user server runs from
             the Python environment its name chooses.
 - cas       CASAuthenticator, authenticator "cas": login through a CAS server.
 """
 
 # Paths inside the container. compose.yaml mounts the host folders here, and
-# scripts/settings.py reads these names to find them in Compose's settings.
+# scripts/settings.py reads these names to find them in Compose's settings and
+# hands them to the other scripts. docker/Dockerfile spells SHARED_DIR again
+# for the link /etc/skel/shared, because it can't import it.
 SITE_DIR = "/srv/jhub"  # JHUB_SITE_DIR: users.txt and the hub's state
 USERS_FILE = f"{SITE_DIR}/users.txt"
 STATE_DIR = f"{SITE_DIR}/state"

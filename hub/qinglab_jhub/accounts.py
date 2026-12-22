@@ -2,16 +2,17 @@
 
 One account per line, "name uid [admin|retired]"; "#" starts a comment.
 - admin: a JupyterHub administrator.
-- retired: a former user. They can't log in, and the hub has no account for
-  them, but their uid stays reserved because it still owns their files.
+- retired: a former user. They can't log in, and the container has no Linux
+  account for them, but their uid stays reserved because it still owns their
+  files.
 
 Why code: JupyterHub takes who may log in and who is admin as settings, and
 Linux needs each account's uid; neither reads a file like this. This module
 is the only code that reads it, for both the hub's settings and the
 accounts start.py creates, so they always agree. It validates the whole
-file and changes nothing. To check the file after editing it, before
-applying it:
-    docker compose exec hub /opt/jupyterhub/venv/bin/python -m qinglab_jhub.accounts
+file and changes nothing. It needs only the standard library, so it also
+checks a file on the host, before the hub has started (docs/users.md):
+    PYTHONPATH=hub python3 -B -m qinglab_jhub.accounts <users.txt>
 """
 
 import grp
@@ -19,8 +20,6 @@ import pwd
 import re
 import sys
 from dataclasses import dataclass
-
-from . import USERS_FILE
 
 NAME = re.compile(r"[a-z_][a-z0-9_.-]{0,31}")
 UID = re.compile(r"[0-9]+")
@@ -69,7 +68,9 @@ def load(path):
 
 def main():
     """Check users.txt and list its accounts, with the next free uid."""
-    path = sys.argv[1] if len(sys.argv) > 1 else USERS_FILE
+    if len(sys.argv) != 2:
+        sys.exit("usage: PYTHONPATH=hub python3 -B -m qinglab_jhub.accounts <users.txt> (docs/users.md)")
+    path = sys.argv[1]
     try:
         accounts = load(path)
     except (OSError, AccountsError) as error:
@@ -80,7 +81,7 @@ def main():
 
 
 def next_free_uid(accounts):
-    """The next uid above those in the file that is no user or group here either."""
+    """The next uid above those in the file that is no user or group where this runs either."""
     in_use = {a.uid for a in accounts} | {g.gr_gid for g in grp.getgrall()} | {u.pw_uid for u in pwd.getpwall()}
     uid = max(a.uid for a in accounts) + 1
     while uid in in_use:

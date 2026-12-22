@@ -1,6 +1,6 @@
-# qinglab-jhub. Site values come from .env (copy .env.example to .env); the
-# defaults are here. Compose is the only reader of .env: the scripts ask it
-# for the resolved values (docker compose config).
+# qinglab-jhub. Site values come from .env (docs/setup.md); the defaults are
+# here, and an optional part's own in its file. Compose is the only reader of
+# .env: the scripts ask it for the resolved values (docker compose config).
 #
 # Data stays on the host: homes, the shared folder and the site directory are
 # bind mounts. The container holds software only. See docs/storage.md.
@@ -24,16 +24,16 @@ services:
     restart: unless-stopped
     init: true
     ports:
-      - "${JHUB_BIND_IP:-0.0.0.0}:${JHUB_PORT:?set JHUB_PORT in .env}:8000"
+      - "${JHUB_BIND_IP:-0.0.0.0}:${JHUB_PORT:?set JHUB_PORT in the env file (docs/setup.md)}:8000"
     environment:
       TZ: ${TZ:-UTC}
       # Unset: built from the host name and port. Set empty for a test
       # instance reached through an SSH tunnel.
-      JHUB_PUBLIC_URL: ${JHUB_PUBLIC_URL-https://${JHUB_HOSTNAME:?set JHUB_HOSTNAME in .env}:${JHUB_PORT}/}
+      JHUB_PUBLIC_URL: ${JHUB_PUBLIC_URL-https://${JHUB_HOSTNAME:?set JHUB_HOSTNAME in the env file (docs/setup.md)}:${JHUB_PORT}/}
       JHUB_AUTH: ${JHUB_AUTH:-oidc}
       JHUB_TEST_PASSWORD: ${JHUB_TEST_PASSWORD:-}
       JHUB_TEST_ADMIN_PASSWORD: ${JHUB_TEST_ADMIN_PASSWORD:-}
-      # Read by oauthenticator itself (JHUB_AUTH=oidc).
+      # The OIDC login (JHUB_AUTH=oidc), set in hub/jupyterhub_config.py.
       OPENID_PROVIDER_URL: ${OPENID_PROVIDER_URL:-}
       OAUTH2_USERNAME_KEY: ${OAUTH2_USERNAME_KEY:-preferred_username}
       OAUTH_CLIENT_ID: ${OAUTH_CLIENT_ID:-}
@@ -45,17 +45,17 @@ services:
       JHUB_SHARED_GID: ${JHUB_SHARED_GID:-2000}
     volumes:
       - type: bind
-        source: ${JHUB_HOME_DIR:?set JHUB_HOME_DIR in .env}
+        source: ${JHUB_HOME_DIR:?set JHUB_HOME_DIR in the env file (docs/setup.md)}
         target: /home
         bind:
           create_host_path: false
       - type: bind
-        source: ${JHUB_SHARED_DIR:?set JHUB_SHARED_DIR in .env}
+        source: ${JHUB_SHARED_DIR:?set JHUB_SHARED_DIR in the env file (docs/setup.md)}
         target: /mnt/shared
         bind:
           create_host_path: false
       - type: bind
-        source: ${JHUB_SITE_DIR:?set JHUB_SITE_DIR in .env}
+        source: ${JHUB_SITE_DIR:?set JHUB_SITE_DIR in the env file (docs/setup.md)}
         target: /srv/jhub
         bind:
           create_host_path: false

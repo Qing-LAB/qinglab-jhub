@@ -10,7 +10,7 @@ make the container safe to rebuild, update or replace.
 |---|---|---|---|
 | `JHUB_HOME_DIR` | `/home` | One folder per user, named after the login name | `.qinglab-jhub-home` |
 | `JHUB_SHARED_DIR` | `/mnt/shared` | Shared work | `.qinglab-jhub-shared` |
-| `JHUB_SITE_DIR` | `/srv/jhub` | `users.txt` and the hub's `state/` | (`users.txt` itself) |
+| `JHUB_SITE_DIR` | `/srv/jhub` | `users.txt` and the hub's `state/` (its database, cookie secret and token keys) | (`users.txt` itself) |
 
 ## What the host must provide
 
@@ -25,44 +25,53 @@ make the container safe to rebuild, update or replace.
 3. **Marker files in place.** The container refuses to start if either marker
    is missing. That's how it avoids creating empty homes, or writing shared
    work, on the wrong disk when a dataset isn't mounted. Compose also refuses
-   to create missing folders (`create_host_path: false`). Create the markers once:
-   ```bash
-   sudo touch "$JHUB_HOME_DIR/.qinglab-jhub-home" "$JHUB_SHARED_DIR/.qinglab-jhub-shared"
-   ```
-4. **Numeric owners that match `users.txt`.** Files are owned by uid, not by
-   name. Each account in `users.txt` must use the uid that owns its home. The
-   container never changes the owner of an existing home; a mismatch shows up
-   as a warning in the hub log.
+   to create missing folders (`create_host_path: false`). Create the markers
+   once (docs/setup.md, section 2).
+4. **Numeric owners.** Files are owned by uid, not by name, and each person
+   keeps one uid for good (docs/users.md). The start never changes the owner
+   of an existing home; if it differs from the uid in `users.txt`, the start
+   refuses, naming the home and both numbers. The usual cause is a wrong uid
+   in `users.txt`. A new, empty home made on the host (item 5) is given to
+   its person before their first start: `sudo chown <uid>:<uid>` and
+   `sudo chmod 750` on it.
 5. **Nested datasets are fine.** Docker bind mounts include filesystems
    mounted below them (for example one dataset per user), as long as they're
-   mounted before the container starts.
+   mounted before the container starts. A dataset made for a new user is an
+   existing home to the start (item 4), so it gets no files from
+   `/etc/skel` and no `~/shared` link (docs/user-guide.md, "Your files",
+   says how to make it).
+6. **`fs.protected_regular = 2`**, Ubuntu's default (`sudo sysctl
+   fs.protected_regular` shows it). It is what keeps files placed directly
+   at the top of the shared folder as docs/user-guide.md, "Your files",
+   describes.
 
-## Permissions
+## Owners and modes the hub sets
 
-- Homes: `750`, private to each user. The container creates `750` homes for
-  new accounts and leaves existing ones as they are.
-- Homes the hub creates get a link `shared -> /mnt/shared`. The hub never
-  writes into an existing home.
-- A user's named server keeps its environment in the home, as
-  `~/.jupyter-envs/<name>` (about 360 MB each). Its first start copies the
-  image's basic environment there, working as that user (docs/user-guide.md).
-- Shared folder: the hub sets its top at every start (docs/setup.md, section
-  6): owner = the first admin in `users.txt`, group = the shared group, mode
-  `3775`. It never changes anything inside.
-- Content that existed before keeps its old group and mode. To let everyone
-  edit an existing folder, decide it once and run, after a snapshot:
-  ```bash
-  sudo chgrp -R <gid> <folder>
-  sudo chmod -R g+rwX <folder>
-  sudo find <folder> -type d -exec chmod g+s {} +
-  ```
-  This also makes files that were private to their owner readable by the
-  group, so check with the owner first.
+The container's start sets exactly these, and nothing else in the three
+folders:
+
+- **New homes**: owned by the account, mode `750`, from `/etc/skel`, with
+  the link `shared -> /mnt/shared`. The start never writes into an existing
+  home.
+- **The top of the shared folder**, at every start, and nothing inside it:
+  owner = the first account marked `admin` in `users.txt`, group = the
+  shared group (`JHUB_SHARED_GROUP`, `JHUB_SHARED_GID`), mode `3775`. The
+  setgid bit makes new entries join the group; the sticky bit lets only an
+  entry's creator, or the folder's owner, rename or delete it. What this
+  means for users: docs/user-guide.md, "Your files".
+- **The hub's `state/` folder**: mode `700`, at every start.
+
+Users' own servers write in their homes as themselves. A named server keeps
+its environment in the home, as `~/.jupyter-envs/<name>` (about 360 MB
+each); its first start copies the image's basic environment there
+(docs/user-guide.md).
 
 ## Snapshots and backups
 
-- Back up the three folders. The image and the container can always be
-  rebuilt from this repository, so they need no backup.
+- Back up the three folders; `.env`, which holds the login client secret
+  (without it, ask the SSO team for a new secret); and `compose.local.yaml`
+  if the site has one. The image and the container can always be rebuilt
+  from this repository, so they need no backup.
 - If the three folders are on one dataset, one snapshot captures all of them
   at the same moment.
 - Snapshot before every change to the hub (rebuild, migration, user changes).
@@ -70,5 +79,9 @@ make the container safe to rebuild, update or replace.
 ## Moving to another server
 
 Copy the three folders with tools that keep numeric owners: `zfs send | zfs
-receive`, or `rsync -aHAX --numeric-ids`. Then set up `.env` and
-`users.txt` on the new server, and keep the same uids.
+receive`, or `rsync -aHAX --numeric-ids`. `users.txt` and the hub's state
+come with the site folder. Restore `.env` (and `compose.local.yaml`) from
+the backup, changing only what differs on the new server, such as the
+folders' paths. Then set up the new server as docs/setup.md says, sections
+1 and 4 (and 5 if the hub's address changes), and go live through the test
+in section 7; the folders, markers and `users.txt` came with the copy.
