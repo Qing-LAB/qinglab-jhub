@@ -53,9 +53,10 @@ hub's own files, ideally on ZFS. Details and versions:
   server's OpenID Connect interface through JupyterHub's official
   `oauthenticator`, which reads the server's addresses from its discovery
   document. The hub never sees passwords. It only decides who, among authenticated
-  users, may use it (`users.txt`). A CAS fallback, off unless chosen in
-  `.env`, uses the same login server through the `python-cas` library
-  ([setup, section 5](docs/setup.md)). A test mode with shared passwords
+  users, may use it (`users.txt`). `JHUB_AUTH` in `.env` picks the login:
+  `oidc` (the default), or `cas`, a fallback that uses the same login server
+  through the `python-cas` library
+  ([setup, "CAS fallback"](docs/setup.md#cas-fallback)). A test mode with shared passwords
   exists for test instances reachable only from the server itself.
 - **HTTPS with the host's certificate.** The hub reads the host's Let's
   Encrypt folder read-only. After a renewal, only the proxy reloads, so
