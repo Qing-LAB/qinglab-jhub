@@ -5,18 +5,26 @@
 
 Compose is the only reader of the env file and of the defaults in
 compose.yaml. The other scripts take their values from here instead of
-reading .env themselves. Values are quoted for the shell.
+reading .env themselves. The paths inside the container come from the
+qinglab_jhub package, like everywhere else. Values are quoted for the shell.
 """
 
 import json
+import os
 import shlex
 import subprocess
 import sys
 from urllib.parse import urlsplit
 
-env_file = sys.argv[1] if len(sys.argv) > 1 else ".env"
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, "hub"))
+sys.dont_write_bytecode = True  # leave no __pycache__ in the repository
+from qinglab_jhub import CERT_DIR, HOME_ROOT, PROXY_PID_FILE, SHARED_DIR, SITE_DIR  # noqa: E402
+
+env_file = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else os.path.join(REPO, ".env"))
 result = subprocess.run(
     ["docker", "compose", "--env-file", env_file, "config", "--format", "json"],
+    cwd=REPO,
     capture_output=True,
     text=True,
 )
@@ -35,17 +43,19 @@ settings = {
     "COMPOSE_PROJECT_NAME": model["name"],
     "JHUB_IMAGE": hub["image"],
     "JHUB_AUTH": env.get("JHUB_AUTH", ""),
-    "JHUB_BIND_IP": port.get("host_ip", "0.0.0.0"),
+    "JHUB_BIND_IP": port["host_ip"],
     "JHUB_PORT": port["published"],
     "JHUB_PUBLIC_URL": public_url,
-    # The host name browsers use: from the public address, else the certificate's name.
+    # The host name the scripts connect to: from the public address, else the
+    # certificate's name, else (a plain-HTTP test instance) localhost.
     "JHUB_HOST": urlsplit(public_url).hostname or env.get("TLS_CERT_NAME") or "localhost",
     "TLS_CERT_NAME": env.get("TLS_CERT_NAME") or "",
     # Empty unless compose.tls.yaml is in COMPOSE_FILE.
-    "LETSENCRYPT_DIR": mounts.get("/etc/letsencrypt", ""),
-    "JHUB_HOME_DIR": mounts["/home"],
-    "JHUB_SHARED_DIR": mounts["/mnt/shared"],
-    "JHUB_SITE_DIR": mounts["/srv/jhub"],
+    "LETSENCRYPT_DIR": mounts.get(CERT_DIR, ""),
+    "JHUB_HOME_DIR": mounts[HOME_ROOT],
+    "JHUB_SHARED_DIR": mounts[SHARED_DIR],
+    "JHUB_SITE_DIR": mounts[SITE_DIR],
+    "PROXY_PID_FILE": PROXY_PID_FILE,
     "JHUB_SHARED_GROUP": env.get("JHUB_SHARED_GROUP", ""),
     "JHUB_SHARED_GID": env.get("JHUB_SHARED_GID", ""),
     # "yes" if compose.gpu.yaml is in COMPOSE_FILE.

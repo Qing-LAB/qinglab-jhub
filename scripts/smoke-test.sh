@@ -6,11 +6,13 @@
 # Logs in with the test passwords, starts user servers, then checks: login
 # rules (users.txt decides, not the hub's database), accounts and home
 # permissions, umask, the default server on the basic environment, a named
-# server on the user's own environment (and an extension added to it), the
-# GPU, user kernels (and that their channels are Unix sockets, not TCP ports),
-# marimo, proxied apps, JupyterLab's home-rooted file browser, the shared
-# folder, the certificate-reload path (proxy restart), hub state, admin rights
-# and the shared folder across a restart, and the mount safety check.
+# server on the user's own environment (and an extension added to it, and a
+# copy in progress never used), the GPU, user kernels (and that their
+# channels are Unix sockets, not TCP ports), marimo, proxied apps,
+# JupyterLab's home-rooted file browser, the shared folder, the
+# certificate-reload path (proxy restart), hub state, admin rights, access of
+# users missing from users.txt and the shared folder across a restart, and,
+# in throwaway containers, the start checks (mounts, new homes, uids).
 #
 # Uses the first admin, the first regular user and the first retired account
 # (if any) in the instance's users.txt, as the hub reads it. It restarts the
@@ -19,7 +21,7 @@
 # a file in the shared folder, a user known only to the hub's database, an API
 # token) is removed again. It changes no permissions on existing data, except
 # the mode of the shared folder's top, which it changes once to check that the
-# hub sets it again at the restart. Needs docker, curl and python3 on the
+# hub sets it again at the restart. Throwaway containers get scratch folders. Needs docker, curl and python3 on the
 # host, and network access for the packages it installs.
 set -u
 cd "$(dirname "$0")/.."
@@ -33,8 +35,8 @@ if [ "$JHUB_AUTH" != test ] || [ "$JHUB_BIND_IP" != 127.0.0.1 ]; then
     echo "Run this only against a test instance (JHUB_AUTH=test, JHUB_BIND_IP=127.0.0.1 in $ENV_FILE)."; exit 2
 fi
 if [ -f .env ] && [ "$ENV_FILE" != .env ]; then
-    real=$(scripts/settings.py .env | sed 's/^/REAL_/') || { echo "Compose can't read .env, so it can't be compared. Refusing."; exit 2; }
-    eval "$real"
+    real=$(scripts/settings.py .env) || { echo "Compose can't read .env, so it can't be compared. Refusing."; exit 2; }
+    eval "$(printf '%s\n' "$real" | sed 's/^/REAL_/')"
     for v in JHUB_HOME_DIR JHUB_SHARED_DIR JHUB_SITE_DIR; do
         r="REAL_$v"
         if [ "$(realpath -m "${!r}")" = "$(realpath -m "${!v}")" ]; then
@@ -120,12 +122,17 @@ TOKEN=$(printf '%s' "$TOK" | json 'd["token"]'); TOKEN_ID=$(printf '%s' "$TOK" |
 if [ -z "$TOKEN" ]; then fail "admin can create an API token (needed for the remaining checks)"; exit 1; fi
 pass "admin can create an API token"
 
-# A user the hub's database knows, but users.txt doesn't (as after removing a
-# line), can't log in.
+# A user the hub's database knows, but users.txt doesn't (as after deleting a
+# line), can't log in; their API token stops working at the restart below.
 DBONLY=qinglab-smoke-dbonly
-api -o /dev/null -X POST "$B/hub/api/users/$DBONLY"
-check "a user known only to the hub's database is refused" '[ "$(login "$DBONLY" "$JHUB_TEST_PASSWORD")" = 403 ]'
-api -o /dev/null -X DELETE "$B/hub/api/users/$DBONLY"
+code=$(api -o /dev/null -w '%{http_code}' -X POST "$B/hub/api/users/$DBONLY")
+check "(setup) the hub's database gets a user that users.txt doesn't list (HTTP $code)" '[ "$code" = 201 ]'
+check "that user is refused at login" '[ "$(login "$DBONLY" "$JHUB_TEST_PASSWORD")" = 403 ]'
+DBTOKEN=$(api -X POST -H "Content-Type: application/json" -d '{"note":"qinglab-jhub smoke test","expires_in":3600}' \
+    "$B/hub/api/users/$DBONLY/tokens" | json 'd["token"]')
+dbonly_api() { "${CURL[@]}" -H "Authorization: token $DBTOKEN" -o /dev/null -w '%{http_code}' "$B/hub/api/users/$DBONLY"; }
+code=$(dbonly_api)
+check "(setup) that user's API token works until the restart (HTTP $code)" '[ "$code" = 200 ]'
 
 echo "== User servers"
 for u in "$U1" "$ADMIN"; do start_server "$u"; done
@@ -213,6 +220,17 @@ code=$(api -o /dev/null -w '%{http_code}' "$B/user/$U1/api/metrics/v1")
 check "and not in the default server's basic environment (HTTP $code)" '[ "$code" = 404 ]'
 stop_server "$U1" "$NS"
 api -o /dev/null -X DELETE -H "Content-Type: application/json" -d '{"remove": true}' "$(server_url "$U1" "$NS")"
+# While a first copy is in progress, or after one was interrupted, the
+# environment's .partial folder exists, and the server refuses to start.
+BUSY=qinglab-smoke-busy; BUSY_PARTIAL="/home/$U1/.jupyter-envs/$BUSY.partial"
+docker exec -u "$U1" "$C" mkdir -p "$BUSY_PARTIAL"
+api -o /dev/null -X POST "$(server_url "$U1" "$BUSY")"
+# The start page shows the hub's progress messages.
+msg=$(api -N --max-time 10 "$(server_url "$U1" "$BUSY")/progress" | grep -m1 '"failed": true')
+check "a named server whose environment copy isn't finished refuses to start, and says why" \
+    '[[ "$msg" == *"$BUSY.partial exists"* ]] && ! docker exec "$C" test -e "/home/$U1/.jupyter-envs/$BUSY"'
+api -o /dev/null -X DELETE -H "Content-Type: application/json" -d '{"remove": true}' "$(server_url "$U1" "$BUSY")"
+docker exec -u "$U1" "$C" rmdir "$BUSY_PARTIAL"
 
 echo "== marimo and proxied apps"
 sp=$(api "$B/user/$U1/server-proxy/servers-info" | json '" ".join(s["name"] for s in d["server_processes"])')
@@ -259,7 +277,7 @@ fi
 
 echo "== Certificate reload (proxy restart) keeps sessions"
 # The same command as the certbot hook (scripts/install-cert-hooks.sh).
-PROXY_PID=/run/jupyterhub-proxy.pid
+PROXY_PID="$PROXY_PID_FILE"
 before_user=$(docker exec "$C" pgrep -u "$U1" -f jupyterhub-singleuser | head -1)
 before_proxy=$(docker exec "$C" cat "$PROXY_PID")
 docker exec "$C" pkill -F "$PROXY_PID"; sleep 12
@@ -285,14 +303,32 @@ a=$(api "$B/hub/api/users/$U1" | json '"admin" in d["roles"]')
 check "$U1 is no admin after the restart, as users.txt says (admin role: $a)" '[ "$a" = False ]'
 code=$("${CURL[@]}" -b "$TMP/$U1" -o /dev/null -w '%{http_code}' "$B/hub/admin")
 check "and $U1's session can't open the admin page (HTTP $code)" '[ "$code" = 403 ]'
+code=$(dbonly_api)
+check "the API token of the user users.txt doesn't list stopped working (HTTP $code)" '[ "$code" = 403 ]'
+api -o /dev/null -X DELETE "$B/hub/api/users/$DBONLY"
 st=$(docker exec "$C" stat -c '%u %g %a' /mnt/shared)
 check "the hub sets the top of the shared folder again at start ($st)" '[ "$st" = "$WANT" ]'
 
-echo "== Mount safety"
+echo "== Container start checks (throwaway containers)"
 mkdir "$TMP/empty-home"
 out=$(docker run --rm -e JHUB_SHARED_GROUP="$GROUP" -e JHUB_SHARED_GID="$GID" -v "$TMP/empty-home:/home" -v "$JHUB_SHARED_DIR:/mnt/shared:ro" -v "$JHUB_SITE_DIR:/srv/jhub:ro" "$IMAGE" 2>&1); rc=$?
 check "an unmounted home makes the container refuse to start (exit $rc)" '[ $rc -ne 0 ] && [[ "$out" == *"Refusing to start"* ]]'
 check "nothing is created in the empty folder" '[ -z "$(ls -A "$TMP/empty-home")" ]'
+# Scratch home and shared folders, and a users.txt given as the only argument.
+# The new account gets the uid of whoever runs this test, so it can clean up.
+mkdir -p "$TMP/new/home" "$TMP/new/shared"
+touch "$TMP/new/home/.qinglab-jhub-home" "$TMP/new/shared/.qinglab-jhub-shared"
+NEW_UID=$(id -u); [ "$NEW_UID" -ge 1000 ] || NEW_UID=1000
+start_with() {  # users.txt lines -> the start's output; exit code of the start
+    printf '%s\n' "$@" > "$TMP/new/users.txt"
+    docker run --rm -e JHUB_SHARED_GROUP="$GROUP" -e JHUB_SHARED_GID="$GID" -v "$TMP/new/home:/home" \
+        -v "$TMP/new/shared:/mnt/shared" -v "$TMP/new/users.txt:/srv/jhub/users.txt:ro" "$IMAGE" true 2>&1
+}
+out=$(start_with "qinglab-smoke $NEW_UID admin"); rc=$?
+st=$(stat -c '%u %a' "$TMP/new/home/qinglab-smoke" 2>/dev/null); ln=$(readlink "$TMP/new/home/qinglab-smoke/shared")
+check "a new account gets a private home ($st) with the link shared -> $ln (exit $rc)" '[ $rc = 0 ] && [ "$st" = "$NEW_UID 750" ] && [ "$ln" = /mnt/shared ]'
+out=$(start_with "qinglab-smoke $NEW_UID admin" "qinglab-smoke-old $GID retired"); rc=$?
+check "a uid that is the shared group's number is refused, retired or not (exit $rc)" '[ $rc -ne 0 ] && [[ "$out" == *"number of group"* ]]'
 
 echo "== Cleanup"
 docker exec -u "$U1" "$C" bash -lc 'rm -rf ~/.qinglab-smoke-venv ~/.local/share/jupyter/kernels/qinglab-smoke ~/.jupyter-envs/qinglab-smoke; rmdir ~/.jupyter-envs 2>/dev/null'

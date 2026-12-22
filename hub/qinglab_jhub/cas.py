@@ -8,11 +8,24 @@ CAS addresses and validates the tickets. JupyterHub's own login checks
 
 import asyncio
 
+import requests
 from cas import CASClient
 from jupyterhub.auth import Authenticator
 from jupyterhub.handlers import BaseHandler, LogoutHandler
 from tornado import web
-from traitlets import Unicode
+from traitlets import Float, Unicode
+
+
+class TimeoutSession(requests.Session):
+    """A requests session whose requests time out unless told otherwise."""
+
+    def __init__(self, timeout):
+        super().__init__()
+        self.timeout = timeout
+
+    def request(self, *args, **kwargs):
+        kwargs.setdefault("timeout", self.timeout)
+        return super().request(*args, **kwargs)
 
 
 class CASLoginHandler(BaseHandler):
@@ -48,6 +61,11 @@ class CASAuthenticator(Authenticator):
         <public URL>hub/login, or another address of this hub that the CAS
         server accepts and JupyterHub forwards there, such as <public URL>login.""",
     )
+    timeout = Float(
+        10,
+        config=True,
+        help="Seconds to wait for the CAS server to check a login ticket.",
+    )
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
@@ -58,6 +76,7 @@ class CASAuthenticator(Authenticator):
             version=3,
             server_url=self.server_url.rstrip("/") + "/",
             service_url=self.service_url,
+            session=TimeoutSession(self.timeout),
         )
 
     def get_handlers(self, app):
@@ -69,5 +88,9 @@ class CASAuthenticator(Authenticator):
         ticket = (data or {}).get("ticket")
         if not ticket:
             return None
-        user, _attributes, _pgtiou = await asyncio.to_thread(self.cas_client.verify_ticket, ticket)
+        try:
+            user, _attributes, _pgtiou = await asyncio.to_thread(self.cas_client.verify_ticket, ticket)
+        except requests.RequestException as error:
+            self.log.error("CAS ticket check failed: %s", error)
+            raise web.HTTPError(503, "The login server did not answer. Try again later.") from error
         return user

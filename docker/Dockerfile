@@ -33,6 +33,8 @@ ARG IPYKERNEL_VERSION=7.4.0
 ARG OAUTHENTICATOR_VERSION=17.6.0
 # CAS client library, used only when JHUB_AUTH=cas.
 ARG PYTHON_CAS_VERSION=1.7.2
+# Build backend that packages hub/qinglab_jhub (hub/pyproject.toml).
+ARG SETUPTOOLS_VERSION=84.2.1
 # LaTeX and pandoc for notebook-to-PDF export add several GB.
 ARG INSTALL_LATEX=false
 
@@ -81,9 +83,12 @@ RUN uv venv --relocatable --python /usr/bin/python3 "$HUB_VENV" \
         "marimo-jupyter-extension==${MARIMO_EXT_VERSION}" \
         "ipykernel==${IPYKERNEL_VERSION}"
 
-# qinglab-jhub's JupyterHub plugins (hub/qinglab_jhub), installed as a package.
-RUN --mount=type=bind,source=hub,target=/src,rw \
-    uv pip install --python "$HUB_VENV/bin/python" --no-cache --no-deps /src
+# qinglab-jhub's JupyterHub plugins (hub/qinglab_jhub), installed as a package,
+# built with the pinned build backend.
+RUN --mount=type=bind,source=hub,target=/src,rw --mount=type=tmpfs,target=/tmp \
+    echo "setuptools==${SETUPTOOLS_VERSION}" > /tmp/build-constraints.txt \
+    && uv pip install --python "$HUB_VENV/bin/python" --no-cache --no-deps \
+        --build-constraints /tmp/build-constraints.txt /src
 
 # New homes get the link ~/shared -> /mnt/shared (useradd copies /etc/skel).
 RUN ln -s /mnt/shared /etc/skel/shared

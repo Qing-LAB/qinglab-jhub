@@ -1,11 +1,18 @@
 """The container's entry point: prepare the container, then run the command.
 
+Why code: the accounts of a site can't be built into the image, so they are
+made when the container starts, which is what Docker's ENTRYPOINT is for. It
+is Python so that it reads users.txt through qinglab_jhub.accounts, like the
+hub, instead of parsing it again in a shell script.
+
 Docker runs it as root at every start (ENTRYPOINT), followed by the command
 (CMD: JupyterHub). Before running the command it:
 
 1. Refuses to start unless users.txt is valid and both marker files exist,
    so it never creates homes, or writes shared work, on the wrong disk when
-   a host folder isn't mounted.
+   a host folder isn't mounted. It also refuses a uid that is the number of
+   another group, retired accounts included: files owned by that uid would
+   be open to that group.
 2. Creates the shared group, and the accounts in users.txt (except retired
    ones) with their uids. useradd creates a home only for an account that has
    none: mode 750, from /etc/skel, which holds the link shared -> /mnt/shared.
@@ -23,6 +30,7 @@ import subprocess
 import sys
 
 from . import HOME_MARKER, HOME_ROOT, SHARED_DIR, SHARED_MARKER, STATE_DIR, USERS_FILE, accounts
+from .accounts import FIRST_UID
 
 
 def fail(message):
@@ -59,21 +67,35 @@ def check_mounts():
             fail(f"missing {marker}. The {folder} directory is not mounted or not set up (docs/storage.md). Refusing to start.")
 
 
+def ensure_shared_group(name, gid):
+    group = lookup(grp.getgrnam, name)
+    if group is None:
+        run("groupadd", "--gid", gid, name)
+    elif str(group.gr_gid) != gid:
+        fail(f"group {name} exists in the image with gid {group.gr_gid}, not JHUB_SHARED_GID={gid}. Choose another JHUB_SHARED_GROUP.")
+
+
+def check_uid_not_a_group(account):
+    """Each account's uid is also its own group's number, never another group's."""
+    group = lookup(grp.getgrgid, account.uid)
+    if group and group.gr_name != account.name:
+        fail(f"uid {account.uid} of {account.name} is also the number of group '{group.gr_name}'. Give {account.name} another uid.")
+
+
 def ensure_account(account, shared_group):
     """Create the account unless it exists, with a group of the same number."""
     existing = lookup(pwd.getpwnam, account.name)
     if existing:
+        if existing.pw_uid < FIRST_UID:
+            fail(f"{account.name} is the name of a system account in the image (uid {existing.pw_uid}); it can't be a login name here.")
         if existing.pw_uid != account.uid:
             fail(
                 f"{account.name} has uid {existing.pw_uid} in this container, but {account.uid} in users.txt. "
                 "Recreate the container: docker compose up -d --force-recreate"
             )
         return
-    group = lookup(grp.getgrgid, account.uid)
-    if group is None:
+    if lookup(grp.getgrgid, account.uid) is None:
         run("groupadd", "--gid", str(account.uid), account.name)
-    elif group.gr_name != account.name:
-        fail(f"uid {account.uid} for {account.name} is also the gid of group '{group.gr_name}'; pick another uid")
 
     home = f"{HOME_ROOT}/{account.name}"
     has_home = os.path.lexists(home)
@@ -100,8 +122,9 @@ def main():
     check_mounts()
 
     shared_group = setting("JHUB_SHARED_GROUP")
-    if lookup(grp.getgrnam, shared_group) is None:
-        run("groupadd", "--gid", setting("JHUB_SHARED_GID"), shared_group)
+    ensure_shared_group(shared_group, setting("JHUB_SHARED_GID"))
+    for account in users:
+        check_uid_not_a_group(account)
     for account in users:
         if not account.retired:
             ensure_account(account, shared_group)

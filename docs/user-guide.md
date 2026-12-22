@@ -80,8 +80,11 @@ mv ~/.jupyter-envs/mylab ~/.jupyter-envs/mylab-old
 ```
 
 The next start of `mylab` makes a fresh copy of the basic environment.
-A first start that was interrupted leaves a folder
-`~/.jupyter-envs/mylab.partial-…`, which is never used; delete it.
+While the first start of `mylab` copies the basic environment, the copy is
+`~/.jupyter-envs/mylab.partial`, and `mylab` refuses to start again until
+the copy is done. If the copy was interrupted (the hub restarted during
+it), the message stays: delete `~/.jupyter-envs/mylab.partial`, then start
+`mylab` again.
 
 ### Remove one
 

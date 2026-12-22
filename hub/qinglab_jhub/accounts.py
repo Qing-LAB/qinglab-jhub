@@ -5,12 +5,17 @@ One account per line, "name uid [admin|retired]"; "#" starts a comment.
 - retired: a former user. They can't log in, and the hub has no account for
   them, but their uid stays reserved because it still owns their files.
 
-This module is the only code that reads the file. It validates the whole
+Why code: JupyterHub takes who may log in and who is admin as settings, and
+Linux needs each account's uid; neither reads a file like this. This module
+is the only code that reads it, for both the hub's settings and the
+accounts start.py creates, so they always agree. It validates the whole
 file and changes nothing. To check the file after editing it, before
 applying it:
     docker compose exec hub /opt/jupyterhub/venv/bin/python -m qinglab_jhub.accounts
 """
 
+import grp
+import pwd
 import re
 import sys
 from dataclasses import dataclass
@@ -71,7 +76,16 @@ def main():
         sys.exit(f"{path}: {error}" if isinstance(error, OSError) else str(error))
     for account in accounts:
         print(f"{account.name:<16} {account.uid:<7} {'admin' if account.admin else 'retired' if account.retired else ''}")
-    print(f"{path} is valid. The next free uid is {max(a.uid for a in accounts) + 1}.")
+    print(f"{path} is valid. The next free uid is {next_free_uid(accounts)}.")
+
+
+def next_free_uid(accounts):
+    """The next uid above those in the file that is no user or group here either."""
+    in_use = {a.uid for a in accounts} | {g.gr_gid for g in grp.getgrall()} | {u.pw_uid for u in pwd.getpwall()}
+    uid = max(a.uid for a in accounts) + 1
+    while uid in in_use:
+        uid += 1
+    return uid
 
 
 if __name__ == "__main__":

@@ -82,6 +82,10 @@ of the shared folder, so they can tidy up its top-level folders.
 2. Recreate the container: `docker compose up -d --force-recreate`. Their
    account is no longer created in it, they can't log in, and their tokens
    stop working. This stops running jobs too.
+
+   Deleting the line also ends their access at the next start, sessions and
+   tokens included, but frees their uid to be given to someone new by
+   mistake. Keep the `retired` line.
 3. Their home is not deleted. Archive it whenever you like, for example by
    moving it into an archive folder on the same filesystem; a rename copies
    nothing. Files they left in the shared folder keep their uid as owner.

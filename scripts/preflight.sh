@@ -29,8 +29,10 @@ if [ "$JHUB_AUTH" = test ] && [ "$JHUB_BIND_IP" != 127.0.0.1 ]; then
 fi
 
 echo "Certificate"
-if [ -z "$TLS_CERT_NAME" ]; then
+if [ -z "$TLS_CERT_NAME" ] && [ "$JHUB_AUTH" = test ]; then
     warn "no certificate: plain HTTP (acceptable only for a 127.0.0.1 test instance)"
+elif [ -z "$TLS_CERT_NAME" ]; then
+    bad "no certificate (TLS_CERT_NAME): the $JHUB_AUTH login needs HTTPS"
 elif [ -z "$LETSENCRYPT_DIR" ]; then
     bad "TLS_CERT_NAME is set, but compose.tls.yaml is not in COMPOSE_FILE"
 else

@@ -1,14 +1,15 @@
 """JupyterHub configuration for qinglab-jhub.
 
-Settings only. Code lives in the qinglab_jhub package next to this file, as
-JupyterHub plugins selected by name below. Nothing site-specific is written
-here: it comes from users.txt, and from .env through the environment that
-compose.yaml sets.
+Settings only: values, values derived from them (such as the logins' return
+addresses), and checks that refuse a bad combination. Code lives in the
+qinglab_jhub package next to this file, as JupyterHub plugins selected by
+name below. Nothing site-specific is written here: it comes from users.txt,
+and from .env through the environment that compose.yaml sets.
 """
 
 import os
 
-from qinglab_jhub import STATE_DIR, USERS_FILE, accounts
+from qinglab_jhub import CERT_DIR, PROXY_PID_FILE, STATE_DIR, USERS_FILE, accounts
 
 c = get_config()  # noqa: F821
 
@@ -22,16 +23,21 @@ def env(name):
 
 # --- Accounts: users.txt decides, at every start ----------------------------
 users = accounts.load(USERS_FILE)
+active = [user.name for user in users if not user.retired]
 admins = [user.name for user in users if user.admin]
-c.Authenticator.allowed_users = {user.name for user in users if not user.retired}
+c.Authenticator.allowed_users = set(active)
 # Retired accounts can't log in, and JupyterHub revokes their roles and tokens.
 c.Authenticator.blocked_users = {user.name for user in users if user.retired}
 # Only users.txt lets people in, not the hub's database of everyone who has
 # logged in before. (JupyterHub's default would also let those in.)
 c.Authenticator.allow_existing_users = False
-# The admin role holds exactly these users: JupyterHub grants and revokes
-# admin rights to match.
-c.JupyterHub.load_roles = [{"name": "admin", "users": admins}]
+# Roles decide what each login cookie and API token may do. Both lists are
+# exact: at every start JupyterHub grants and revokes to match them, so
+# someone whose line was deleted keeps no access, even with an old session.
+c.JupyterHub.load_roles = [
+    {"name": "user", "users": active},
+    {"name": "admin", "users": admins},
+]
 
 # --- Address and TLS ----------------------------------------------------------
 # The address users type. JupyterHub uses it for redirects and absolute links,
@@ -47,7 +53,7 @@ cert_name = os.environ.get("TLS_CERT_NAME", "")
 if cert_name:
     # Read straight from the host's /etc/letsencrypt (mounted read-only by
     # compose.tls.yaml).
-    live = f"/etc/letsencrypt/live/{cert_name}"
+    live = f"{CERT_DIR}/live/{cert_name}"
     for name in ("fullchain.pem", "privkey.pem"):
         if not os.path.exists(f"{live}/{name}"):
             raise SystemExit(
@@ -60,7 +66,7 @@ if cert_name:
 # After a certificate renewal, the certbot hook (scripts/install-cert-hooks.sh)
 # stops the proxy through this file. JupyterHub restarts the proxy within
 # seconds, with the new certificate; user servers keep running.
-c.ConfigurableHTTPProxy.pid_file = "/run/jupyterhub-proxy.pid"
+c.ConfigurableHTTPProxy.pid_file = PROXY_PID_FILE
 
 # --- Login (JHUB_AUTH) ----------------------------------------------------------
 # Every login is an authenticator selected by name, configured below.

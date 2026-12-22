@@ -12,6 +12,11 @@ state/
 *.key
 *.crt
 
+# Claude Code's local settings stay local; the project profile (the rules
+# map read by the contract-discipline plugin's reviews) is shared.
+.claude/*
+!.claude/project-profile.md
+
 # Build and test byproducts.
 __pycache__/
 *.pyc

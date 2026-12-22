@@ -78,6 +78,7 @@ directories ([user guide](docs/user-guide.md)).
 | `scripts/install-cert-hooks.sh` | Installs certbot renewal hooks |
 | `.env.example`, `examples/` | Templates: site settings, test instance, user list |
 | `docs/` | Storage, setup, managing users, operations, user guide, migrating from an older hub |
+| `.claude/project-profile.md` | Rules for changing the project (data safety, standard components, plugins, one home per setting), and the map its reviews use |
 
 ## Configuration
 
