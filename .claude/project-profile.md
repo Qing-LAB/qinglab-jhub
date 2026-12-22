@@ -93,11 +93,11 @@ Each fact has one owning document. The others link to it.
 
 | Document | Owns | Code that answers to it |
 |---|---|---|
-| README.md | What the system is, who it suits, what a server needs (in short, linking setup §1), its layout and documents, where each kind of setting is changed, the licence. It describes and links; it states no rule another document owns | `LICENSE` |
-| `docs/storage.md` | The host folders, their markers and the mount checks; the owners and modes the hub sets (new homes, the shared folder's top, the state folder); snapshots and backups; moving to another server | `qinglab_jhub/__init__.py` (paths), `compose.yaml` mounts, `start.py` (mounts, homes, shared top, state), the Dockerfile's `/etc/skel` link |
+| README.md | What the system is, who it suits, what a server needs (in short, linking setup §1), how it works (source files, build, container, start, the host folders it mounts; in short, linking their owners), its layout and documents, where each kind of setting is changed, maintenance and later updates and moves (in short, linking their owners), the licence. It describes and links; it states no rule another document owns | `LICENSE` |
+| `docs/storage.md` | The host folders, their markers and the mount checks; the owners and modes the hub sets (new homes, the shared folder's top, the state folder); snapshots (making and removing them, Docker's own left to Docker) and backups; moving to another server | `qinglab_jhub/__init__.py` (paths), `compose.yaml` mounts, `start.py` (mounts, homes, shared top, state), the Dockerfile's `/etc/skel` link |
 | `docs/users.md` | `users.txt`: format, the rules the start checks on accounts, the shared group's name and number, adding, removing, admins, retired accounts, the checker; what an admin can do | `accounts.py`, `start.py` (accounts), the accounts part of `jupyterhub_config.py`, `examples/users.example.txt` |
 | `docs/setup.md` | `.env` settings; the logins (OIDC, CAS) and their registration; the certificate (getting it, the renewal hook, checking it); the test instance | `compose*.yaml`, `.env.example`, `examples/test.env.example`, the address, TLS and login parts of `jupyterhub_config.py`, `cas.py`, `settings.py`, `preflight.sh`, `install-cert-hooks.sh` |
-| `docs/operations.md` | Running the hub: what a restart stops, software updates (test image, then promote), logs | the Dockerfile's `ARG` versions; the smoke test as the update's test |
+| `docs/operations.md` | Running the hub: what a restart stops, software updates (test image, then promote), the checks after a host upgrade, cleaning up Docker leftovers, logs | the Dockerfile's `ARG` versions; the smoke test as the update's test |
 | `docs/user-guide.md` | What users see and do: servers and environments, the shared folder's rules for users, privacy, files from an older hub | `spawner.py`, `docker/jupyter_server_config.py`, the user-server part of `jupyterhub_config.py`, the Dockerfile's software |
 | `docs/migration.md` | Moving from an older hub: the steps, the old data's read-only view (its `compose.local.yaml`), moving large data, rollback. What users copy where is the user guide's | — |
 | This profile | How the project is changed: principles, owners, tests, reviews | all |
@@ -223,7 +223,8 @@ JupyterHub or oauthenticator, and when the person asks for one.
 - **Container paths and the proxy pid file** (`__init__.py`): the
   `compose.yaml` mount targets (must agree; `settings.py` fails if not), the
   Dockerfile's `/etc/skel/shared` link, the user guide's `/mnt/shared`,
-  `docs/storage.md`'s table and its `/mnt/shared`,
+  `docs/storage.md`'s table and its `/mnt/shared`, the README's "How it works"
+  (its diagram and table),
   `jupyterhub_config.py`, `start.py`,
   `settings.py` and through it `preflight.sh`, `smoke-test.sh`,
   `install-cert-hooks.sh` — and the hook already installed on servers, which
@@ -252,7 +253,11 @@ JupyterHub or oauthenticator, and when the person asks for one.
   the test instance's own in `examples/test.env.example`; going live
   (`docs/setup.md`, section 7, which `docs/migration.md` follows) and
   updates (`docs/operations.md`) promote a tested image from one to the
-  other; the smoke test's throwaway containers run the instance's image.
+  other, updates keeping the outgoing one as `qinglab-jhub:previous`; the
+  checks after a host upgrade run the real hub's image on the test instance,
+  and the clean-up names all three (`docs/operations.md`); the README's
+  "How it works", "Maintenance" and "Updates and moves" describe them; the smoke test's
+  throwaway containers run the instance's image.
 - **The old data's view** `/mnt/old/home`, `/mnt/old/shared`: the
   `compose.local.yaml` in `docs/migration.md` ↔ `docs/user-guide.md`.
 

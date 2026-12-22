@@ -91,5 +91,9 @@ the user guide (step 10).
     `compose.local.yaml` from `COMPOSE_FILE` and recreate the container
     (`docker compose up -d`). The old folders stay on disk, with their
     snapshot, until the admin removes them by hand; the project never deletes
-    them. Remove the old container and image, and any copy of private keys
-    left in data folders.
+    them. Before removing the old container, check what it holds itself,
+    outside the folders it mounted, such as software or files people saved
+    there: `docker ps -as` shows its size, `docker diff <container>` lists
+    what changed in it, and `docker cp <container>:<path> <folder>` copies
+    out what someone still needs. Then remove the old container and image,
+    and any copy of private keys left in data folders.

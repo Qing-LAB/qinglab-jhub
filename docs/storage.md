@@ -75,6 +75,28 @@ each); its first start copies the image's basic environment there
 - If the three folders are on one dataset, one snapshot captures all of them
   at the same moment.
 - Snapshot before every change to the hub (rebuild, migration, user changes).
+- Remove a snapshot once the change it guarded has proven itself and the
+  data is backed up off the server; until then it is the way back. A
+  snapshot takes no space at first and grows as the data changes. To see
+  those of the hub's dataset and the datasets inside it, with the space
+  each one alone would free (`used`):
+  ```bash
+  zfs list -r -t snapshot -o name,used,creation -s creation <dataset>
+  ```
+  `zfs destroy` deletes without asking, and a name without `@` is a whole
+  dataset with its data. So name exactly one snapshot, with its `@`, read
+  the dry run first, and give `zfs destroy` neither `-r` nor `-R`, which
+  also reach the snapshots of child datasets, and clones:
+  ```bash
+  zfs holds <dataset>@<name>               # a hold blocks removal; release only one you placed: sudo zfs release <tag> <dataset>@<name>
+  sudo zfs destroy -nv <dataset>@<name>    # dry run: lists what would be removed
+  sudo zfs destroy <dataset>@<name>
+  ```
+  If Docker keeps its images on ZFS (`docker info` shows `Storage Driver:
+  zfs`), its dataset holds many snapshots and clones of its own: the
+  layers of its images and containers. Leave them to Docker; they go when
+  Docker removes those images and containers (docs/operations.md, "Clean
+  up Docker leftovers").
 
 ## Moving to another server
 
@@ -85,3 +107,6 @@ the backup, changing only what differs on the new server, such as the
 folders' paths. Then set up the new server as docs/setup.md says, sections
 1 and 4 (and 5 if the hub's address changes), and go live through the test
 in section 7; the folders, markers and `users.txt` came with the copy.
+
+A server lost to a failure is set up the same way, with the three folders
+restored from the backup by the same tools, and `.env` from the backup.
