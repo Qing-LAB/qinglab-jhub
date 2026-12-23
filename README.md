@@ -148,7 +148,8 @@ use). Compose merges the files that `COMPOSE_FILE` in `.env` lists
 a site's `compose.local.yaml`), makes the container's port 8000 reachable
 on the host's port `JHUB_PORT`, passes the settings in as environment
 variables, and mounts the host folders. Docker starts the container again after a crash or a reboot,
-unless it was stopped on purpose (`restart: unless-stopped`).
+unless it was stopped on purpose (`restart: unless-stopped`), and keeps its
+log to a fixed size ([operations, "Logs and status"](docs/operations.md#logs-and-status)).
 
 ### Start: from the container to users' servers
 

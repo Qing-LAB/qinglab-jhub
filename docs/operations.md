@@ -183,6 +183,10 @@ docker compose logs --tail 200 hub
 docker compose exec hub nvidia-smi
 ```
 
+Docker keeps about the last 100 MB of the hub's log, compressed, and drops
+older lines (its `local` log driver, which `compose.yaml` selects). The log
+starts over when the container is recreated, as at every update.
+
 ## Backups
 
 What to back up, and snapshots: docs/storage.md, "Snapshots and backups".

@@ -23,6 +23,11 @@ services:
     hostname: ${COMPOSE_PROJECT_NAME:-qinglab-jhub}
     restart: unless-stopped
     init: true
+    # Docker's rotating log, at its own sizes. Docker's default driver,
+    # json-file, keeps the whole log in one file that grows without limit
+    # until the container is recreated.
+    logging:
+      driver: local
     ports:
       - "${JHUB_BIND_IP:-0.0.0.0}:${JHUB_PORT:?set JHUB_PORT in the env file (docs/setup.md)}:8000"
     environment:
