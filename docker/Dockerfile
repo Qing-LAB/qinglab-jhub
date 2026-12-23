@@ -79,6 +79,11 @@ RUN uv venv --relocatable --python /usr/bin/python3 "$HUB_VENV" \
         "marimo-jupyter-extension==${MARIMO_EXT_VERSION}" \
         "ipykernel==${IPYKERNEL_VERSION}"
 
+# JupyterHub runs alembic by name to upgrade its database after an update
+# (docs/operations.md, "Update the software"); the venv's bin is not on PATH,
+# on purpose, since user servers inherit PATH.
+RUN ln -s "$HUB_VENV/bin/alembic" /usr/local/bin/alembic
+
 # qinglab-jhub's JupyterHub plugins (hub/qinglab_jhub), installed as a package,
 # built with the pinned build backend.
 RUN --mount=type=bind,source=hub,target=/src,rw --mount=type=tmpfs,target=/tmp \

@@ -8,7 +8,7 @@ admin page can't log in; one deleted there is shut out only until the next
 start.
 
 Commands below assume the repository folder as the working directory, and
-the folders from `.env` in your shell (as in docs/setup.md):
+the folders from `.env` in your shell (docs/setup.md, section 2):
 
 ```bash
 eval "$(scripts/settings.py | grep -E '^JHUB_(HOME|SHARED|SITE)_DIR=')"
@@ -68,9 +68,9 @@ Every account also joins the shared group, set in `.env` as
 doesn't have yet (not `users`, whose number is 100), and a number no line
 uses as its uid.
 
-The start also checks names and uids against the container's own accounts
-and groups, and each existing home's owner. If one clashes, the hub refuses
-to start and says what to change and where.
+The start program also checks names and uids against the container's own
+accounts and groups, and each existing home's owner. If one clashes, the
+hub refuses to start and says what to change and where.
 
 ### Apply a change
 

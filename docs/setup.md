@@ -6,13 +6,6 @@ Commands below run in the repository folder. First the site settings:
 cp -n .env.example .env && chmod 600 .env    # -n: never over an existing one; then edit it for this server
 ```
 
-The commands below use the three folders from `.env`. Set them in your shell
-from Compose's reading of `.env` (Compose is the only reader of that file):
-
-```bash
-eval "$(scripts/settings.py | grep -E '^JHUB_(HOME|SHARED|SITE)_DIR=')"
-```
-
 ## 1. Host prerequisites
 
 - Docker Engine with the compose plugin.
@@ -26,9 +19,17 @@ eval "$(scripts/settings.py | grep -E '^JHUB_(HOME|SHARED|SITE)_DIR=')"
 
 ## 2. Storage
 
-Read [storage.md](storage.md). Then create the folders and markers. They
-are new, empty folders; on a server that had an older hub, never use its
-folders (docs/migration.md).
+Read [storage.md](storage.md). The commands below, and those of section 3,
+use the three folders from `.env`. Set them in your shell from Compose's
+reading of `.env` (Compose, installed in section 1, is the only reader of
+that file):
+
+```bash
+eval "$(scripts/settings.py | grep -E '^JHUB_(HOME|SHARED|SITE)_DIR=')"
+```
+
+Then create the folders and markers. They are new, empty folders; on a
+server that had an older hub, never use its folders (docs/migration.md).
 
 ```bash
 sudo mkdir -p -m 755 "$JHUB_HOME_DIR" "$JHUB_SHARED_DIR" "$JHUB_SITE_DIR"
@@ -81,7 +82,7 @@ Connect (OIDC), using the OIDC login of JupyterHub's official
 `oauthenticator`. Many university login servers that use CAS offer OIDC on
 the same server.
 
-The hub has to be registered once with the university's SSO team. Below,
+The hub has to be registered once with the university's login (SSO) team. Below,
 the hub address is `https://<JHUB_HOSTNAME>:<JHUB_PORT>/`. Ask for:
 
 | Item | Value |
@@ -124,7 +125,8 @@ server through CAS instead. It is off unless chosen. In `.env` set
 `JHUB_AUTH=cas` and `CAS_SERVER_URL` (for example
 `https://login.example.edu/cas/`), then run `docker compose up -d`. To go back,
 set `JHUB_AUTH=oidc` and run `docker compose up -d` again. No rebuild is
-needed either way.
+needed either way, but each `up -d` recreates the container, which stops
+running jobs: announce it.
 
 - CAS needs no client ID or secret. The CAS server only has to accept the
   hub's return address: `CAS_SERVICE_URL`, by default
@@ -164,14 +166,17 @@ login probe of section 5, also put back the lines its OIDC variant changed):
 cp -n examples/test.env.example .env.test && chmod 600 .env.test   # -n: never over an existing one
 ```
 
-Then its folders, in your shell:
+Set it up like the real one: sections 2 and 3, with a test `users.txt` that
+has at least one admin and one regular user. In section 2, set the test
+instance's folders instead of the real ones: run this line in place of
+section 2's `eval` line, which reads `.env`:
 
 ```bash
 eval "$(scripts/settings.py .env.test | grep -E '^JHUB_(HOME|SHARED|SITE)_DIR=')"
 ```
 
-Set it up like the real one: sections 2 and 3, with a test `users.txt` that
-has at least one admin and one regular user. Then:
+When sections 2 and 3 are done with the line above (the test folders,
+their markers and the test `users.txt`):
 
 ```bash
 sudo scripts/preflight.sh .env.test

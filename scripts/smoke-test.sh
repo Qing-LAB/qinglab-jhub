@@ -13,8 +13,8 @@
 # shared folder, the certificate-reload path (proxy restart), hub state,
 # admin rights and access across a recreate of the container, and, in
 # throwaway containers, the start's checks (mounts, new and existing homes,
-# a home's owner and the restart after that refusal, uids) and the CAS login
-# plugin.
+# a home's owner and the restart after that refusal, uids), the hub's
+# database upgrade after an update, and the CAS login plugin.
 #
 # Uses the first admin, the first regular user and the first retired account
 # (if any) in the instance's users.txt, as the hub reads it. It recreates the
@@ -77,7 +77,7 @@ user = next((u for u in users if not (u.admin or u.retired)), None)
 retired = next((u.name for u in users if u.retired), "-")
 print(admin.name, admin.uid, user.name if user else "-", retired)')
 if [ -z "${ADMIN:-}" ] || [ "${U1:--}" = - ]; then
-    echo "The test instance's users.txt ($JHUB_SITE_DIR/users.txt) needs at least one admin and one regular user (docs/setup.md, section 7)."; exit 2
+    echo "Couldn't read the test instance's accounts. If its hub keeps restarting, its log says why: docker compose --env-file $ENV_FILE logs hub. Otherwise its users.txt ($JHUB_SITE_DIR/users.txt) needs at least one admin and one regular user (docs/setup.md, section 7)."; exit 2
 fi
 echo "Testing $B (project $COMPOSE_PROJECT_NAME) with admin '$ADMIN' and user '$U1'"
 
@@ -314,7 +314,7 @@ api -o /dev/null -X DELETE "$B/hub/api/users/$DBONLY"
 st=$(docker exec "$C" stat -c '%u %g %a' "$SHARED_DIR")
 check "the hub sets the top of the shared folder again at start ($st)" '[ "$st" = "$WANT" ]'
 
-echo "== Container start checks and the CAS plugin (throwaway containers)"
+echo "== Container start checks, the database upgrade and the CAS plugin (throwaway containers)"
 mkdir "$TMP/empty-home"
 out=$(docker run --rm -e JHUB_SHARED_GROUP="$GROUP" -e JHUB_SHARED_GID="$GID" -v "$TMP/empty-home:$HOME_ROOT" \
     -v "$JHUB_SHARED_DIR:$SHARED_DIR:ro" -v "$JHUB_SITE_DIR:$SITE_DIR:ro" "$IMAGE" 2>&1); rc=$?
@@ -373,6 +373,27 @@ for row in "$GID the shared group's number" "$NEW_UID a uid used twice"; do
     out=$(start_with "qinglab-smoke $NEW_UID admin" "qinglab-smoke-old $old_uid retired"); rc=$?
     check "$what on a retired line is refused, naming the line (exit $rc)" '[ $rc -ne 0 ] && [[ "$out" == *qinglab-smoke-old* ]]'
 done
+# An update to a JupyterHub with a new database schema must not leave the hub
+# unable to start: at its first start it upgrades the database and keeps a
+# copy as it was (docs/operations.md, "Update the software", step 4). A
+# database one schema version back, as the previous JupyterHub left it, goes
+# through the call the hub makes at its start.
+db_out=$(docker run --rm --network none --entrypoint /opt/jupyterhub/venv/bin/python "$IMAGE" -I -c '
+import glob, logging, os, tempfile
+import alembic.command, alembic.config
+from sqlalchemy import create_engine
+from jupyterhub import dbutil, orm
+folder = tempfile.mkdtemp()
+db = os.path.join(folder, "jupyterhub.sqlite"); url = "sqlite:///" + db
+orm.new_session_factory(url)  # a database at the current schema
+ini = os.path.join(folder, "alembic.ini"); dbutil.write_alembic_ini(ini, url)
+alembic.command.downgrade(alembic.config.Config(ini), "-1")  # as the previous JupyterHub left it
+dbutil.upgrade_if_needed(url, log=logging.getLogger())  # what the hub does at its start
+orm.check_db_revision(create_engine(url))  # raises unless the database is at the current schema
+copies = len(glob.glob(db + ".*"))
+print(f"upgraded, {copies} copy")
+' 2>&1 | tail -1)
+check "a database the previous JupyterHub left is upgraded as at the hub's start, keeping one copy as it was ($db_out)" '[ "$db_out" = "upgraded, 1 copy" ]'
 # Through CAS, a valid ticket logs in the user the CAS server names, and a
 # forged ticket nobody: the plugin against a stand-in CAS 3.0 server.
 cas_out=$(docker run --rm --network none --entrypoint /opt/jupyterhub/venv/bin/python "$IMAGE" -I -c '

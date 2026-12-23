@@ -281,7 +281,7 @@ administrator about those files (docs/migration.md, step 6).
 
 What you copy belongs to you. For data too large to copy, ask the
 administrator, who can move it on the server instead. The old files stay
-available until the administrator announces that the view is closing.
+available until the administrator announces that `/mnt/old` goes away.
 
 ## Long jobs
 
