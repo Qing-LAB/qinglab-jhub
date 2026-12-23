@@ -114,6 +114,7 @@ Where each setting lives (principle 5):
 | Paths inside the container, the proxy's pid file | `hub/qinglab_jhub/__init__.py` | the package, `jupyterhub_config.py`, `scripts/settings.py` and through it every script. `compose.yaml`'s mount targets and the Dockerfile's `/etc/skel/shared` link spell them again because they can't import them; `settings.py` fails if the mounts disagree |
 | Software versions, the image's layout | `ARG` lines and paths in `docker/Dockerfile` | the image build |
 | Jupyter settings of every user server | `docker/jupyter_server_config.py` (`/etc/jupyter`) | every user server, whatever its environment |
+| conda's settings for every user: where environments and downloads go | the `conda config --system` lines in `docker/Dockerfile` (`/opt/conda/.condarc`, beside Miniforge's own, which set the channel) | every user's conda and mamba |
 
 ## Prior art
 
@@ -132,6 +133,7 @@ OAuth scopes and claim, timeouts).
 | Who may log in; admin rights; roles at start | `jupyterhub/auth.py` (Authenticator), `jupyterhub/app.py` (`init_users`, `init_role_assignment`, `init_blocked_users`), `jupyterhub/roles.py` |
 | A login plugin: settings, handlers, logout, errors | `oauthenticator/oauth2.py`, `oauthenticator/oidc.py`; `cas.py` (python-cas) for the CAS client |
 | User servers: how they start, as whom, with which environment, and how a start error reaches the person | `jupyterhub/spawner.py` (Spawner, LocalProcessSpawner, SpawnException), `jupyterhub/user.py` (`spawn`), `jupyterhub/handlers/pages.py` (SpawnHandler) |
+| Which environment a marimo notebook runs in | `marimo_jupyter_extension/__init__.py` and `handlers.py` (resolve-kernel, create-stub, set-venv); `marimo/_session/_venv.py`, `marimo/_session/managers/ipc.py` |
 
 Settled by reading these sources:
 
@@ -160,6 +162,37 @@ Settled by reading these sources:
   own (jupyter_server_terminals), and `SHELL` comes from the account.
 - certbot: `certbot renew --dry-run` skips deploy hooks, and certbot keeps
   `live/` readable by root only.
+- marimo: the launcher starts `marimo edit --sandbox` with
+  `MARIMO_SANDBOX_AUTO=1`. Its environment picker lists the Python
+  kernelspecs; resolve-kernel runs a kernelspec's `argv[0]` and returns its
+  `sys.prefix`, which create-stub and set-venv write into the notebook's
+  PEP 723 header as `[tool.marimo.venv] path`. marimo then starts that
+  notebook's kernel as `<path>/bin/python -m marimo._ipc.launch_kernel`. The
+  environment needs marimo, msgspec and pyzmq; without them marimo puts the
+  folder its own come from (all of the server environment's site-packages)
+  on `PYTHONPATH`, ahead of the environment's packages, when the Python
+  minor version matches the server's, and refuses otherwise. The built-in
+  `python3` kernelspec's `argv[0]` is `python`, which a user server's PATH
+  (the environment's `bin` last) finds as `/usr/bin/python`: marimo resolves
+  that kernel to `/usr`.
+- conda (Miniforge): with `/opt/conda` owned by root, conda puts a user's
+  environments and downloads in `~/.conda` by itself; mamba 2 doesn't (it
+  fails on `/opt/conda/envs`) unless `envs_dirs` and `pkgs_dirs` name
+  `~/.conda/envs` and `~/.conda/pkgs`, which then serve both.
+  `etc/profile.d/conda.sh` gives login shells `conda` (it prepends
+  `/opt/conda/condabin`, which holds only `conda` and `mamba`) and
+  `conda activate`. Kernels don't run conda's activation scripts. IPython's
+  `%conda` finds conda through the environment's `conda-meta/history`.
+  Miniforge's `.condarc` sets `channels: [conda-forge]` but leaves
+  `default_channels` at Anaconda's repository. Pointing `defaults` at
+  conda-forge (`default_channels` or `custom_multichannels`) makes conda
+  and mamba resolve `-c defaults` to conda-forge, but also makes conda call
+  conda-forge `defaults`: `conda env export` writes
+  `channels: [defaults, conda-forge]`, and `conda list` leaves the channel
+  blank. `allowlist_channels: [conda-forge]` refuses `-c defaults` but not
+  an environment file that names it (`conda env create -f`). So the image
+  leaves `defaults` as conda defines it, and the user guide says to replace
+  it in environment files.
 
 ## Layers
 
@@ -280,7 +313,7 @@ modules that use only the standard library: `qinglab_jhub` and
   the code is arranged.
 - **The suite**: `scripts/smoke-test.sh .env.test`, against the test
   instance (from `examples/test.env.example`: test login, 127.0.0.1,
-  throwaway folders, its own image name). About 2 minutes. It recreates that
+  throwaway folders, its own image name). About 4 minutes. It recreates that
   instance once. Its throwaway containers mount scratch folders, and one
   mounts the test instance's shared and site folders read-only. Reviewers
   read it and never run it.

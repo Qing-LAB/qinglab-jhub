@@ -87,7 +87,8 @@ build never reaches the real hub until its test has passed.
    (`/usr/bin/python3`), including copies of the basic environment, stop
    working when the image's Python version changes: announce it, and point
    users to docs/user-guide.md, "After a server update". Venvs built on a
-   Python that uv installed in the home don't.
+   Python that uv installed in the home don't, nor do conda environments,
+   which carry their own Python.
 
 ## After a host upgrade
 

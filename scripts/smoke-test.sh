@@ -6,27 +6,30 @@
 # Logs in with the test passwords, starts user servers, then checks: login
 # rules (users.txt decides, not the hub's database), home privacy, the
 # default server on the basic environment landing in JupyterLab, a named
-# server on the user's own
-# environment (an extension added to it, its kernels, and the message when
-# its environment copy isn't finished), the GPU, user kernels on Unix
-# sockets, marimo, proxied apps, JupyterLab's home-rooted file browser, the
-# shared folder, the certificate-reload path (proxy restart), hub state,
-# admin rights and access across a recreate of the container, and, in
-# throwaway containers, the start's checks (mounts, new and existing homes,
-# a home's owner and the restart after that refusal, uids), the hub's
+# server on the user's own environment (an extension added to it, its
+# kernels, and the message when its environment copy isn't finished), the
+# GPU, kernels of a uv venv and a conda environment, a mamba environment in
+# the home, user kernels on Unix sockets, a marimo notebook running in the
+# environment chosen for it, proxied apps, JupyterLab's home-rooted file
+# browser, the shared folder, the certificate-reload path (proxy restart),
+# hub state, admin rights and access across a recreate of the container,
+# and, in throwaway containers, the start's checks (mounts, new and existing
+# homes, a home's owner and the restart after that refusal, uids), the hub's
 # database upgrade after an update, and the CAS login plugin.
 #
 # Uses the first admin, the first regular user and the first retired account
 # (if any) in the instance's users.txt, as the hub reads it. It recreates the
 # instance's container near the end, which stops user servers. What it
-# creates (a venv, a kernel and a named server with its environment in the
-# regular user's home, files in the shared folder, a user known only to the
-# hub's database, an API token) is removed again. It changes no permissions
-# on existing data, except the mode of the shared folder's top, which it
-# changes once to check that the hub sets it again at the start. Throwaway
-# containers mount scratch folders; one mounts the instance's shared and site
-# folders read-only. Needs docker, curl and python3 on the host, and network
-# access for the packages it installs.
+# creates (a venv, conda and mamba environments, kernels, a marimo notebook
+# and a named server with its environment in the regular user's home, files
+# in the shared folder, a user known only to the hub's database, an API
+# token) is removed again; the tools' own caches, settings and state (hidden
+# folders such as ~/.cache and ~/.conda) stay in that home, for the next run.
+# It changes no permissions on existing data, except the mode of the shared
+# folder's top, which it changes once to check that the hub sets it again at
+# the start. Throwaway containers mount scratch folders; one mounts the
+# instance's shared and site folders read-only. Needs docker, curl and
+# python3 on the host, and network access for the packages it installs.
 set -u
 cd "$(dirname "$0")/.."
 ENV_FILE="${1:-.env.test}"
@@ -170,7 +173,18 @@ else
 fi
 
 echo "== User environments"
-docker exec -u "$U1" "$C" bash -lc 'rm -rf ~/.qinglab-smoke-venv; uv venv -q ~/.qinglab-smoke-venv --python /usr/bin/python3 && uv pip install -q --python ~/.qinglab-smoke-venv/bin/python ipykernel && ~/.qinglab-smoke-venv/bin/python -m ipykernel install --user --name qinglab-smoke >/dev/null' 2>&1 | tail -2
+# A uv venv and a conda environment, made and registered as kernels in a
+# login shell, as a terminal is, the way docs/user-guide.md says ("Your own
+# Python environments"), except that the venv uses the image's Python, so
+# nothing is downloaded for it. The venv also gets marimo at the server's
+# version, as its "marimo" section says.
+docker exec -u "$U1" "$C" bash -lc 'rm -rf ~/.qinglab-smoke-venv; uv venv -q ~/.qinglab-smoke-venv --python /usr/bin/python3 && uv pip install -q --python ~/.qinglab-smoke-venv/bin/python ipykernel "marimo==$(/opt/jupyterhub/venv/bin/marimo --version)" && ~/.qinglab-smoke-venv/bin/python -m ipykernel install --user --name qinglab-smoke >/dev/null' 2>&1 | tail -2
+docker exec -u "$U1" "$C" bash -lc 'conda env remove -q -y -n qinglab-smoke-conda >/dev/null 2>&1; conda create -q -y -n qinglab-smoke-conda python=3.12 ipykernel >/dev/null && ~/.conda/envs/qinglab-smoke-conda/bin/python -m ipykernel install --user --name qinglab-smoke-conda >/dev/null' 2>&1 | tail -2
+# mamba, which terminals also offer, puts a user's environment in ~/.conda as
+# conda does (docs/user-guide.md, its conda section); otherwise it fails on
+# /opt/conda. Its packages are already in ~/.conda/pkgs from the line above.
+mp=$(docker exec -u "$U1" "$C" bash -lc 'conda env remove -q -y -n qinglab-smoke-mamba >/dev/null 2>&1; mamba create -y -n qinglab-smoke-mamba python=3.12 >/dev/null 2>&1 && ~/.conda/envs/qinglab-smoke-mamba/bin/python -c "import sys; print(sys.prefix)"')
+check "mamba creates $U1's environment in ~/.conda/envs ($mp)" '[ "$mp" = "$HOME_ROOT/$U1/.conda/envs/qinglab-smoke-mamba" ]'
 
 echo "== Named servers: the user's own environments"
 NS=qinglab-smoke; NENV="$HOME_ROOT/$U1/.jupyter-envs/$NS"
@@ -186,11 +200,14 @@ code=$(api -o /dev/null -w '%{http_code}' "$B/user/$U1/$NS/api/metrics/v1")
 check "an extension $U1 added to it loads in that server (HTTP $code)" '[ "$code" = 200 ]'
 code=$(api -o /dev/null -w '%{http_code}' "$B/user/$U1/api/metrics/v1")
 check "and not in the default server's basic environment (HTTP $code)" '[ "$code" = 404 ]'
-# Its built-in kernel runs from its environment, the venv kernel the user
-# built from its venv, through the connection file the server wrote; channels
-# are Unix sockets.
+# Its built-in kernel runs from its environment, and the kernels the user
+# registered from their uv venv and conda environment run from those, in the
+# user's home: otherwise conda is missing from terminals, or an environment
+# lands outside the home and is lost at the next recreate. Each is reached
+# through the connection file the server wrote; channels are Unix sockets.
 transports=""
-for row in "python3 $NENV/bin/python" "qinglab-smoke $HOME_ROOT/$U1/.qinglab-smoke-venv/bin/python"; do
+for row in "python3 $NENV/bin/python" "qinglab-smoke $HOME_ROOT/$U1/.qinglab-smoke-venv/bin/python" \
+           "qinglab-smoke-conda $HOME_ROOT/$U1/.conda/envs/qinglab-smoke-conda/bin/python"; do
     read -r k want <<<"$row"
     kid=$(api -X POST -H "Content-Type: application/json" -d "{\"name\":\"$k\"}" "$B/user/$U1/$NS/api/kernels" | json 'd["id"]')
     read -r tr exe < <(docker exec -u "$U1" "$C" /opt/jupyterhub/venv/bin/python -I -c '
@@ -209,7 +226,7 @@ kc.execute_interactive("import sys; print(sys.executable)", timeout=30,
 done
 # (ipykernel still opens one receive-only TCP pipe for output from forked
 # subprocesses; it rejects messages that lack a per-kernel secret.)
-check "kernel channels are Unix sockets, not TCP ports other accounts could reach ($transports)" '[ "$transports" = " ipc ipc" ]'
+check "kernel channels are Unix sockets, not TCP ports other accounts could reach ($transports)" '[ "$transports" = " ipc ipc ipc" ]'
 stop_server "$U1" "$NS"
 api -o /dev/null -X DELETE -H "Content-Type: application/json" -d '{"remove": true}' "$(server_url "$U1" "$NS")"
 # While a first copy is in progress, or after one was interrupted, the
@@ -217,15 +234,53 @@ api -o /dev/null -X DELETE -H "Content-Type: application/json" -d '{"remove": tr
 # person who clicks "start" must see which folder to wait for or delete.
 BUSY=qinglab-smoke-busy; BUSY_PARTIAL="$HOME_ROOT/$U1/.jupyter-envs/$BUSY.partial"
 docker exec -u "$U1" "$C" mkdir -p "$BUSY_PARTIAL"
-page=$("${CURL[@]}" -b "$TMP/$U1" "$B/hub/spawn/$U1/$BUSY")
+code=$("${CURL[@]}" -b "$TMP/$U1" -o "$TMP/spawn-page" -w '%{http_code}' "$B/hub/spawn/$U1/$BUSY")
+page=$(cat "$TMP/spawn-page")
+# The spawn page waits one second for the start; a refusal that comes later
+# finds it redirected to the pending page, whose progress feed shows it.
+[ "$code" = 302 ] && page=$(api "$(server_url "$U1" "$BUSY")/progress")
 check "starting a named server whose environment copy isn't finished shows which folder to wait for" \
     '[[ "$page" == *".jupyter-envs/$BUSY.partial"* ]] && ! docker exec "$C" test -e "$HOME_ROOT/$U1/.jupyter-envs/$BUSY"'
 api -o /dev/null -X DELETE -H "Content-Type: application/json" -d '{"remove": true}' "$(server_url "$U1" "$BUSY")"
 docker exec -u "$U1" "$C" rmdir "$BUSY_PARTIAL"
 
 echo "== marimo and proxied apps"
-sp=$(api "$B/user/$U1/server-proxy/servers-info" | json '" ".join(s["name"] for s in d["server_processes"])')
-check "marimo is in the launcher ($sp)" '[[ "$sp" == *marimo* ]]'
+# A marimo notebook created for a registered environment, as the launcher
+# does, must run in that environment (docs/user-guide.md, "marimo"):
+# otherwise marimo silently runs it in a sandbox without the user's packages.
+# The launcher asks the server which environment a kernel runs (resolve-kernel)
+# and writes it into the new notebook's header (create-stub); opening the
+# notebook starts marimo and the notebook's kernel.
+MDIR=qinglab-smoke-marimo; MNB="$MDIR/notebook.py"
+docker exec -u "$U1" "$C" mkdir -p "$HOME_ROOT/$U1/$MDIR"
+venv=$(api -X POST -d '{"kernel": "qinglab-smoke"}' "$B/user/$U1/marimo-tools/resolve-kernel" | json 'd["venv"]')
+api -o /dev/null -X POST -d "{\"path\": \"$MNB\", \"venv\": \"$venv\"}" "$B/user/$U1/marimo-tools/create-stub"
+kexe=$(docker exec -u "$U1" -e QS_TOKEN="$TOKEN" "$C" /opt/jupyterhub/venv/bin/python -I -c '
+import asyncio, os, subprocess, sys, time
+from tornado.httpclient import HTTPRequest
+from tornado.websocket import websocket_connect
+scheme, user, notebook = sys.argv[1:]
+ws_scheme = "wss" if scheme == "https" else "ws"
+url = f"{ws_scheme}://127.0.0.1:8000/user/{user}/marimo/ws?session_id=qinglab-smoke&file={notebook}"
+async def main():
+    ws = await websocket_connect(HTTPRequest(url, headers={"Authorization": "token " + os.environ["QS_TOKEN"]},
+                                             validate_cert=False, connect_timeout=120, request_timeout=120))
+    end = time.monotonic() + 120
+    while time.monotonic() < end:
+        # [m]: the pattern must not match this script, whose command line holds it.
+        kernel = subprocess.run(["pgrep", "-u", user, "-a", "-f", r"[m]arimo\._ipc\.launch_kernel"],
+                                capture_output=True, text=True).stdout.split()
+        if kernel:
+            print(kernel[1]); return
+        try:
+            if await asyncio.wait_for(ws.read_message(), 2) is None:
+                await asyncio.sleep(2)
+        except asyncio.TimeoutError:
+            pass
+asyncio.run(main())
+' "$SCHEME" "$U1" "$MNB" 2>/dev/null)
+check "a marimo notebook made for kernel qinglab-smoke runs in that environment ($venv: $kexe)" \
+    '[ "$venv" = "$HOME_ROOT/$U1/.qinglab-smoke-venv" ] && [ "$kexe" = "$venv/bin/python" ]'
 docker exec -d -u "$U1" "$C" python3 -m http.server "$APP_PORT" --directory /tmp >/dev/null; sleep 2
 code=$(api -o /dev/null -w '%{http_code}' "$B/user/$U1/proxy/$APP_PORT/")
 check "an app on port $APP_PORT opens through the hub (HTTP $code)" '[ "$code" = 200 ]'
@@ -421,8 +476,8 @@ print(*[asyncio.run(cas.authenticate(None, {"ticket": t})) for t in ("ST-ok-qing
 check "through CAS, a valid ticket logs in the user the CAS server names, a forged one nobody ($cas_out)" '[ "$cas_out" = "qinglab-smoke None" ]'
 
 echo "== Cleanup"
-docker exec -u "$U1" "$C" bash -lc 'rm -rf ~/.qinglab-smoke-venv ~/.local/share/jupyter/kernels/qinglab-smoke ~/.jupyter-envs/qinglab-smoke; rmdir ~/.jupyter-envs 2>/dev/null'
+docker exec -u "$U1" "$C" bash -lc 'rm -rf ~/.qinglab-smoke-venv ~/qinglab-smoke-marimo ~/.local/share/jupyter/kernels/qinglab-smoke ~/.local/share/jupyter/kernels/qinglab-smoke-conda ~/.jupyter-envs/qinglab-smoke; rmdir ~/.jupyter-envs 2>/dev/null; conda env remove -q -y -n qinglab-smoke-conda >/dev/null; conda env remove -q -y -n qinglab-smoke-mamba >/dev/null'
 [ -n "$TOKEN_ID" ] && api -o /dev/null -X DELETE "$B/hub/api/users/$ADMIN/tokens/$TOKEN_ID"
-echo "removed the test venv, kernel, named server environment and API token"
+echo "removed the test venv, conda and mamba environments, kernels, marimo notebook, named server environment and API token"
 echo
 if [ "$FAILS" = 0 ]; then echo "ALL CHECKS PASSED"; else echo "$FAILS CHECK(S) FAILED"; exit 1; fi

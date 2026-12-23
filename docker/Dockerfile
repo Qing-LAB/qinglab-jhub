@@ -16,12 +16,16 @@ ARG CUDA_IMAGE=nvidia/cuda:13.2.1-devel-ubuntu24.04
 # configurable-http-proxy 5.x needs Node 22+; Ubuntu 24.04 ships Node 18.
 ARG NODE_IMAGE=node:22.23.5-bookworm-slim
 ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.13.13
+# Miniforge: conda and mamba, set to the conda-forge channel.
+ARG MINIFORGE_IMAGE=condaforge/miniforge3:26.9.4-2
 
 FROM ${NODE_IMAGE} AS proxy
 ARG CHP_VERSION=5.4.0
 RUN npm install -g "configurable-http-proxy@${CHP_VERSION}" && npm cache clean --force
 
 FROM ${UV_IMAGE} AS uv
+
+FROM ${MINIFORGE_IMAGE} AS conda
 
 FROM ${CUDA_IMAGE}
 
@@ -64,6 +68,18 @@ RUN ln -s /usr/local/lib/node_modules/configurable-http-proxy/bin/configurable-h
 
 # uv for everyone: users install their own Python versions and venvs in their homes.
 COPY --from=uv /uv /uvx /usr/local/bin/
+
+# conda and mamba for everyone, owned by root. Users' environments and
+# downloads go to ~/.conda: conda goes there by itself when it can't write
+# /opt/conda, mamba only when the settings name it. conda's own hook gives
+# login shells (terminals) the conda and mamba commands and conda activate.
+# conda-forge is Miniforge's only channel. The channel name "defaults" keeps
+# its meaning, Anaconda's repository: pointing it at conda-forge would make
+# conda write "defaults" into the environment files users export.
+COPY --from=conda /opt/conda /opt/conda
+RUN ln -s /opt/conda/etc/profile.d/conda.sh /etc/profile.d/conda.sh \
+ && /opt/conda/bin/conda config --system --add envs_dirs '~/.conda/envs' \
+ && /opt/conda/bin/conda config --system --add pkgs_dirs '~/.conda/pkgs'
 
 # The hub's software and the basic JupyterLab environment, in one venv. It is
 # relocatable: a user's named server runs from a copy of it in their home,

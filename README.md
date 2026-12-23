@@ -118,8 +118,9 @@ settings, so a new image is named `qinglab-jhub:test`. Only `docker/` and
 the git history never reach it. The build:
 
 - builds configurable-http-proxy, JupyterHub's proxy, with Node.js in a
-  separate build step, and takes uv (a Python package installer) from its
-  official image;
+  separate build step, and takes uv (a Python package installer) and
+  Miniforge (conda and mamba, set to the conda-forge channel) from their
+  official images;
 - starts from NVIDIA's CUDA image (Ubuntu 24.04), adds compilers and
   command-line tools, and removes the base image's user `ubuntu`, whose
   uid 1000 would clash with real accounts;
@@ -284,12 +285,12 @@ rebuilt or reused, never copied, and needs no backup.
 
 JupyterHub with oauthenticator and python-cas, configurable-http-proxy,
 JupyterLab, ipykernel, jupyter-server-proxy, marimo with its JupyterLab
-launcher, uv, Python, CUDA (with `nvcc`), compilers and common command-line
-tools. The main versions are fixed in `docker/Dockerfile`; the packages
-they depend on are chosen when the image is built, so two builds can
-differ, which is why every build is tested before it goes live
-([operations](docs/operations.md)). This is
-the basic environment; users' own environments start as copies of it.
+launcher, uv, conda and mamba (Miniforge), Python, CUDA (with `nvcc`),
+compilers and common command-line tools. The main versions are fixed in
+`docker/Dockerfile`; the packages they depend on are chosen when the image
+is built, so two builds can differ, which is why every build is tested
+before it goes live ([operations](docs/operations.md)). This is the basic
+environment; users' own environments start as copies of it.
 
 ## License
 

@@ -105,19 +105,23 @@ old basic environment no longer start.
 ## Your own Python environments
 
 Install what you need for your projects in environments in your home, with
-`uv` (already on the server). They keep working after server updates, and
-nobody else's installs affect them.
+`uv` or `conda`; both are on the server. They keep working after server
+updates, and nobody else's installs affect them. uv installs packages from
+PyPI, the Python Package Index, into Python virtual environments (venvs).
+conda installs packages from conda-forge, which also has software that
+isn't Python, such as C libraries, compilers and R. Notebooks and marimo use
+both kinds the same way.
 
 Run the commands below in a JupyterLab terminal.
 
-### How notebooks find an environment
+### How notebooks and marimo find an environment
 
 JupyterLab doesn't search for environments. It lists *kernels*: small files
 in `~/.local/share/jupyter/kernels/`, each naming the Python program to
 start. Making an environment usable in notebooks means registering it once,
-which writes that file.
+which writes that file. marimo offers the same list (see "marimo" below).
 
-### Create an environment and use it in notebooks
+### Create an environment with uv and use it in notebooks
 
 ```bash
 # 1. Create it. --managed-python uses a Python that uv keeps in your home
@@ -135,9 +139,36 @@ Reload the JupyterLab page. "Python (myproj)" appears in the launcher, and
 in an open notebook under Kernel → Change Kernel. A notebook remembers its
 kernel, so it reopens with the same environment.
 
+### Create an environment with conda and use it in notebooks
+
+```bash
+# 1. Create it, with ipykernel (needed for notebooks). It goes to
+#    ~/.conda/envs/mycondaproj, with its own Python.
+conda create -y -n mycondaproj python=3.12 ipykernel numpy pandas matplotlib
+
+# 2. Register it as a kernel, once.
+~/.conda/envs/mycondaproj/bin/python -m ipykernel install --user --name mycondaproj --display-name "Python (mycondaproj)"
+```
+
+Reload the JupyterLab page: "Python (mycondaproj)" appears, as above. In a
+terminal, `conda activate mycondaproj` makes it the environment that
+`python` runs, until `conda deactivate`. Users can't change the server's
+own conda (Miniforge), so environments and downloads go to `~/.conda`.
+`mamba`, a faster tool, creates environments and installs packages the
+same way (`mamba create`, `mamba install`) and puts them there too;
+activate them with `conda activate`. conda gets packages from conda-forge. A command or environment file that names the channel
+`defaults` gets them from Anaconda's repository instead, which has its own
+licence terms: in an environment file from elsewhere, replace `defaults`
+with `conda-forge` before you use it.
+
+Notebooks don't run conda's activation scripts. If a package's
+documentation says to activate its environment before use, give the kernel
+the variables that activation sets: register it again with
+`--env <NAME> <value>` added, once per variable.
+
 ### Install more packages later
 
-In a terminal, either name the environment:
+With uv, in a terminal, either name the environment:
 
 ```bash
 uv pip install --python ~/envs/myproj/bin/python scipy
@@ -157,6 +188,11 @@ From a notebook running on that environment:
 import sys
 !uv pip install --python {sys.executable} scipy
 ```
+
+With conda, in a terminal: `conda install -n mycondaproj scipy`. From a
+notebook running on that environment: `%conda install scipy`, if
+`conda create` made it (for one `mamba create` made, install from a
+terminal).
 
 Restart the kernel (Kernel → Restart) if you upgraded a package the notebook
 had already imported.
@@ -186,10 +222,14 @@ uv pip install --python ~/envs/myproj/bin/python torch
 # Record exact versions, to rebuild the environment later or elsewhere
 uv pip freeze --python ~/envs/myproj/bin/python > ~/envs/myproj-requirements.txt
 uv pip install --python ~/envs/new/bin/python -r ~/envs/myproj-requirements.txt
+conda env export -n mycondaproj > ~/mycondaproj.yml
+conda env create -n new -f ~/mycondaproj.yml
 
 jupyter kernelspec list              # the kernels you can choose
 jupyter kernelspec remove myproj     # remove a kernel entry
-rm -r ~/envs/myproj                  # remove the environment itself
+rm -r ~/envs/myproj                  # remove a uv environment itself
+conda env remove -n mycondaproj      # remove a conda environment itself
+conda clean --all                    # free conda's download cache, ~/.conda/pkgs
 ```
 
 Remove both the kernel entry and the environment. An entry whose
@@ -207,10 +247,18 @@ uv venv /mnt/shared/envs/lab --python 3.12 --managed-python
 uv pip install --python /mnt/shared/envs/lab/bin/python ipykernel numpy
 ```
 
-Then each person registers it for themselves, once:
+A conda environment carries its own Python:
+
+```bash
+conda create -y -p /mnt/shared/envs/lab-conda python=3.12 ipykernel numpy
+```
+
+Then each person registers it for themselves, once (the second line for the
+conda one):
 
 ```bash
 /mnt/shared/envs/lab/bin/python -m ipykernel install --user --name lab --display-name "Python (lab)"
+/mnt/shared/envs/lab-conda/bin/python -m ipykernel install --user --name lab-conda --display-name "Python (lab-conda)"
 ```
 
 Like everything in the shared folder, anyone in the group can change its
@@ -223,9 +271,30 @@ check whether someone else's job is using it.
 
 ## marimo
 
-Open marimo from the JupyterLab launcher. For notebooks that need their own
-packages, marimo's sandbox mode uses `uv` to keep each notebook's packages
-separate (see marimo's documentation).
+In the JupyterLab launcher, "New marimo Notebook" asks which Python
+environment the new notebook runs in, from the kernels JupyterLab lists, so
+an environment registered as above appears. Choose one of your own: in this
+list, "Python 3 (ipykernel)" means the system's Python, where marimo can't
+install packages. To change it later, right-click the notebook's `.py` file
+and choose "Change Python Environment". The choice is saved in the notebook
+file's header. A notebook created inside the marimo editor ("Open marimo
+Editor") runs in marimo's sandbox instead (below).
+
+Install marimo into each environment you choose there, at the server's
+version, and again after each server update. In a terminal where no
+environment is active (so that `marimo` is the server's), for a uv or a
+conda environment alike:
+
+```bash
+uv pip install --python ~/envs/myproj/bin/python "marimo==$(marimo --version)"
+```
+
+Without it, marimo refuses an environment whose Python version differs from
+the server's, and runs the others with the server's packages ahead of the
+environment's own.
+
+For notebooks that need their own packages, marimo's sandbox mode uses `uv`
+to keep each notebook's packages separate (see marimo's documentation).
 
 ## TensorBoard and other web apps
 

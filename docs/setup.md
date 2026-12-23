@@ -203,7 +203,8 @@ grep -E '^JHUB_TEST_(ADMIN_)?PASSWORD=' .env.test
 
 The smoke test uses the first admin and the first regular user in the test
 `users.txt`. It recreates the test instance's container once, and removes
-what it creates.
+what it creates, except the tools' own caches, settings and state in the
+test user's home.
 
 Then go live with the real `.env`, on the image the test passed:
 
